@@ -1,0 +1,31 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "tapsight"
+version = "0.1.0.dev0"
+description = "Let a coding agent see and tap a real ESP32 screen over USB serial."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.9"
+authors = [{ name = "Jalaj Jain" }]
+dependencies = ["pyserial>=3.5"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Topic :: Software Development :: Embedded Systems",
+  "Topic :: Software Development :: Testing",
+]
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.2"]
+test = ["pytest>=7"]
+
+[project.scripts]
+tapsight = "tapsight.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tapsight"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

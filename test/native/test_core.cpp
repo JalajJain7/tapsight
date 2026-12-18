@@ -1,0 +1,334 @@
+// Unit tests for the device core, run on the computer: make -C test/native test
+// SPDX-License-Identifier: MIT
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <vector>
+
+#include "tapsight_core.h"
+
+using namespace tapsight;
+
+static int failures = 0;
+#define CHECK(cond)                                                \
+  do {                                                             \
+    if (!(cond)) {                                                 \
+      fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
+      failures++;                                                  \
+    }                                                              \
+  } while (0)
+
+struct Capture : Port {
+  std::vector<uint8_t> bytes;
+  int writes = 0;
+  void write(const uint8_t* d, size_t n) override {
+    bytes.insert(bytes.end(), d, d + n);
+    writes++;
+  }
+};
+
+struct Packet {
+  uint8_t type;
+  std::vector<uint8_t> payload;
+};
+
+static std::vector<Packet> parse(const std::vector<uint8_t>& b) {
+  std::vector<Packet> out;
+  size_t i = 0;
+  while (i + kHeaderSize + kTrailerSize <= b.size()) {
+    if (b[i] != kSync0 || b[i + 1] != kSync1) {
+      i++;
+      continue;
+    }
+    size_t len = b[i + 3] | (b[i + 4] << 8);
+    if (i + kHeaderSize + len + kTrailerSize > b.size()) break;
+    uint16_t crc = b[i + kHeaderSize + len] | (b[i + kHeaderSize + len + 1] << 8);
+    if (crc16(&b[i + 2], 3 + len) != crc) {
+      i++;
+      continue;
+    }
+    out.push_back({b[i + 2], std::vector<uint8_t>(b.begin() + i + kHeaderSize, b.begin() + i + kHeaderSize + len)});
+    i += kHeaderSize + len + kTrailerSize;
+  }
+  return out;
+}
+
+static std::vector<uint8_t> packet(uint8_t type, std::vector<uint8_t> p) {
+  std::vector<uint8_t> b = {kSync0, kSync1, type, (uint8_t)p.size(), (uint8_t)(p.size() >> 8)};
+  b.insert(b.end(), p.begin(), p.end());
+  uint16_t c = crc16(&b[2], 3 + p.size());
+  b.push_back((uint8_t)c);
+  b.push_back((uint8_t)(c >> 8));
+  return b;
+}
+
+static uint16_t g16(const std::vector<uint8_t>& p, size_t o) { return p[o] | (p[o + 1] << 8); }
+
+static void testCrc() { CHECK(crc16((const uint8_t*)"123456789", 9) == 0x29B1); }
+
+static void roundTrip(const std::vector<uint16_t>& row) {
+  const int w = (int)row.size();
+  std::vector<uint8_t> enc(rleRowMax(w));
+  size_t n = rleEncodeRow(row.data(), w, enc.data());
+  CHECK(n <= rleRowMax(w));
+  std::vector<uint16_t> dec(w, 0xDEAD);
+  CHECK(rleDecodeRow(enc.data(), n, dec.data(), w) == n);
+  CHECK(dec == row);
+}
+
+static void testRle() {
+  roundTrip({0x1234});
+  roundTrip({1, 2});
+  roundTrip({7, 7});
+  roundTrip(std::vector<uint16_t>(240, 0xF800));
+  roundTrip(std::vector<uint16_t>(1000, 0x0001));  // runs longer than 129
+  std::vector<uint16_t> inc(300);
+  for (int i = 0; i < 300; i++) inc[i] = (uint16_t)i;  // literals longer than 128
+  roundTrip(inc);
+  srand(1);
+  for (int t = 0; t < 2000; t++) {
+    int w = 1 + rand() % 400;
+    std::vector<uint16_t> r(w);
+    for (int i = 0; i < w; i++) r[i] = (rand() % 4 == 0) ? (uint16_t)rand() : (i ? r[i - 1] : 5);
+    roundTrip(r);
+  }
+  // A flat row is tiny.
+  std::vector<uint16_t> flat(240, 0);
+  uint8_t enc[rleRowMax(240)];
+  CHECK(rleEncodeRow(flat.data(), 240, enc) == 6);  // 129 + 111 pixels: 2 runs of 3 bytes
+  // Swapped input comes out little-endian.
+  uint16_t sw[2] = {0x3412, 0x7856};
+  uint8_t e2[8];
+  size_t n = rleEncodeRow(sw, 2, e2, true);
+  CHECK(n == 5 && e2[0] == 1 && e2[1] == 0x34 && e2[2] == 0x12 && e2[3] == 0x78 && e2[4] == 0x56);
+  // Bad input is refused.
+  uint16_t out[4];
+  uint8_t bad[] = {0x05, 1, 2};
+  CHECK(rleDecodeRow(bad, sizeof bad, out, 4) == 0);
+}
+
+struct Rig {
+  Capture port;
+  Core core;
+  uint8_t scratch[kHeaderSize + kMaxPayload + kTrailerSize];
+  std::vector<uint16_t> row, shadow;
+  Rig(int w, int h) : row(w), shadow((size_t)w * h) { core.begin(&port, w, h, scratch, row.data()); }
+  void send(uint8_t type, std::vector<uint8_t> p, uint32_t now = 0) {
+    auto b = packet(type, p);
+    core.feed(b.data(), b.size(), now);
+  }
+};
+
+static void testHelloAndPing() {
+  Rig r(240, 280);
+  r.core.setInfoFiller(
+      [](void*, DeviceInfo* i) {
+        i->board = "test-board";
+        i->firmware = "9.9";
+        i->freeHeap = 1234;
+      },
+      nullptr);
+  // Log text and a broken packet before the real one are skipped.
+  const char* noise = "hello log line\n\xA5T\x01\x00\x00\x00\x00";
+  r.core.feed((const uint8_t*)noise, strlen(noise) + 4, 0);
+  r.send(kHello, {kProtocolVersion});
+  auto ps = parse(r.port.bytes);
+  CHECK(ps.size() == 1);
+  if (ps.size() == 1) {
+    auto& p = ps[0].payload;
+    CHECK(ps[0].type == kInfo);
+    CHECK(p[0] == kProtocolVersion && g16(p, 1) == 240 && g16(p, 3) == 280 && p[5] == 1);
+    CHECK(p[6] == 0);  // no picture source, no touch yet
+    CHECK(p[7] == 0xD2 && p[8] == 0x04);
+    CHECK(p[15] == 3 && memcmp(&p[16], "9.9", 3) == 0);
+    CHECK(p[19] == 10 && memcmp(&p[20], "test-board", 10) == 0);
+  }
+  r.port.bytes.clear();
+  r.send(kPing, {1, 2, 3});
+  ps = parse(r.port.bytes);
+  CHECK(ps.size() == 1 && ps[0].type == kPong && ps[0].payload == std::vector<uint8_t>({1, 2, 3}));
+}
+
+static std::vector<uint16_t> decodeShot(const std::vector<Packet>& ps, int* w, int* h, uint8_t* status) {
+  std::vector<uint16_t> img;
+  uint8_t enc = 0;
+  for (auto& p : ps) {
+    if (p.type == kShotBegin) {
+      *w = g16(p.payload, 2);
+      *h = g16(p.payload, 4);
+      enc = p.payload[6];
+      img.assign((size_t)*w * *h, 0xDEAD);
+    } else if (p.type == kShotRows) {
+      int y0 = g16(p.payload, 2), rows = g16(p.payload, 4);
+      size_t o = 6;
+      for (int y = y0; y < y0 + rows; y++) {
+        if (enc == kRle565) {
+          size_t n = rleDecodeRow(&p.payload[o], p.payload.size() - o, &img[(size_t)y * *w], *w);
+          CHECK(n > 0);
+          o += n;
+        } else {
+          for (int x = 0; x < *w; x++, o += 2) img[(size_t)y * *w + x] = g16(p.payload, o);
+        }
+      }
+      CHECK(o == p.payload.size());
+    } else if (p.type == kShotEnd) {
+      *status = p.payload[10];
+    }
+  }
+  return img;
+}
+
+static void testShot() {
+  const int W = 240, H = 280;
+  Rig r(W, H);
+  r.send(kShot, {7, 0, 0});
+  auto ps = parse(r.port.bytes);
+  CHECK(ps.size() == 1 && ps[0].type == kAck && ps[0].payload[2] == kUnsupported);
+
+  r.core.setShadow(r.shadow.data());
+  r.port.bytes.clear();
+  r.send(kShot, {8, 0, 0});
+  ps = parse(r.port.bytes);
+  CHECK(ps.size() == 1 && ps[0].type == kAck && ps[0].payload[2] == kNoFrame);
+
+  // Draw the screen in 40-row bands, like an LVGL partial buffer.
+  std::vector<uint16_t> screen((size_t)W * H);
+  for (int y = 0; y < H; y++)
+    for (int x = 0; x < W; x++) screen[(size_t)y * W + x] = (uint16_t)(((x / 8) * 2654435761u) ^ (y / 5));
+  for (int y = 0; y < H; y += 40) r.core.area(0, y, W - 1, y + 39, &screen[(size_t)y * W]);
+  // A partly off-screen rectangle is clipped.
+  std::vector<uint16_t> box(20 * 20, 0xFFFF);
+  r.core.area(230, 270, 249, 289, box.data());
+  for (int y = 270; y < H; y++)
+    for (int x = 230; x < W; x++) screen[(size_t)y * W + x] = 0xFFFF;
+
+  for (uint8_t flags : {0, 1}) {
+    r.port.bytes.clear();
+    r.port.writes = 0;
+    r.send(kShot, {9, 0, flags});
+    ps = parse(r.port.bytes);
+    CHECK((int)ps.size() == r.port.writes);  // one write per packet
+    int w = 0, h = 0;
+    uint8_t status = 99;
+    auto img = decodeShot(ps, &w, &h, &status);
+    CHECK(w == W && h == H && status == kOk);
+    CHECK(img == screen);
+    for (auto& p : ps) CHECK(p.payload.size() <= kMaxPayload);
+  }
+}
+
+static void testRowReader() {
+  Rig r(10, 3);
+  r.core.setRowReader(
+      [](void*, int y, uint16_t* out, int w) {
+        for (int x = 0; x < w; x++) out[x] = (uint16_t)(y * 100 + x);
+        return true;
+      },
+      nullptr);
+  r.send(kShot, {1, 0, 0});
+  int w, h;
+  uint8_t st = 9;
+  auto img = decodeShot(parse(r.port.bytes), &w, &h, &st);
+  CHECK(st == kOk && img[2 * 10 + 7] == 207);
+}
+
+// Drives the core like an app whose input device is read every 30 ms.
+struct App {
+  Rig& r;
+  uint32_t now = 0;
+  std::vector<std::pair<int, int>> downAt;  // positions seen while pressed
+  int presses = 0, releases = 0;
+  bool was = false;
+  explicit App(Rig& rr) : r(rr) {}
+  void run(uint32_t ms) {
+    for (uint32_t t = 0; t < ms; t += 5) {
+      now += 5;
+      r.core.tick(now);
+      if (now % 30 == 0) {
+        int x, y;
+        bool d = r.core.pointer(&x, &y);
+        if (d) downAt.push_back({x, y});
+        if (d && !was) presses++;
+        if (!d && was) releases++;
+        was = d;
+      }
+    }
+  }
+};
+
+static std::vector<uint8_t> touchPayload(uint16_t id, uint8_t kind, int x1, int y1, int x2, int y2, uint16_t dur) {
+  std::vector<uint8_t> p = {(uint8_t)id, (uint8_t)(id >> 8), kind};
+  for (int v : {x1, y1, x2, y2}) {
+    p.push_back((uint8_t)(int16_t)v);
+    p.push_back((uint8_t)((int16_t)v >> 8));
+  }
+  p.push_back((uint8_t)dur);
+  p.push_back((uint8_t)(dur >> 8));
+  return p;
+}
+
+static void testTouch() {
+  Rig r(240, 280);
+  r.send(kTouch, touchPayload(1, kTap, 10, 10, 0, 0, 0));
+  auto ps = parse(r.port.bytes);
+  CHECK(ps.size() == 1 && ps[0].payload[2] == kUnsupported);
+
+  r.core.setTouchEnabled(true);
+  App app(r);
+  r.port.bytes.clear();
+  r.send(kTouch, touchPayload(2, kTap, 120, 200, 0, 0, 0), app.now);
+  r.send(kTouch, touchPayload(3, kTap, 1, 1, 0, 0, 0), app.now);  // busy
+  app.run(400);
+  ps = parse(r.port.bytes);
+  CHECK(ps.size() == 2);
+  if (ps.size() == 2) {
+    CHECK(g16(ps[0].payload, 0) == 3 && ps[0].payload[2] == kBusy);
+    CHECK(g16(ps[1].payload, 0) == 2 && ps[1].payload[2] == kOk);
+  }
+  CHECK(app.presses == 1 && app.releases == 1);
+  CHECK(!app.downAt.empty() && app.downAt[0] == std::make_pair(120, 200));
+
+  // Swipe: moves from start to end and the app sees the end point.
+  App sw(r);
+  sw.now = 10000;
+  r.port.bytes.clear();
+  r.send(kTouch, touchPayload(4, kSwipe, 200, 140, 20, 140, 300), sw.now);
+  sw.run(800);
+  ps = parse(r.port.bytes);
+  CHECK(ps.size() == 1 && ps[0].payload[2] == kOk);
+  CHECK(sw.downAt.size() >= 5);
+  CHECK(sw.downAt.front().first >= 180 && sw.downAt.back() == std::make_pair(20, 140));
+  for (size_t i = 1; i < sw.downAt.size(); i++) CHECK(sw.downAt[i].first <= sw.downAt[i - 1].first);
+
+  // Out-of-range points are clamped to the screen.
+  App cl(r);
+  cl.now = 20000;
+  r.port.bytes.clear();
+  r.send(kTouch, touchPayload(5, kLongPress, -50, 900, 0, 0, 100), cl.now);
+  cl.run(400);
+  CHECK(!cl.downAt.empty() && cl.downAt[0] == std::make_pair(0, 279));
+
+  // Nobody reads the pointer: time out instead of hanging.
+  r.port.bytes.clear();
+  r.send(kTouch, touchPayload(6, kTap, 5, 5, 0, 0, 0), 30000);
+  for (uint32_t t = 30000; t < 33000; t += 10) r.core.tick(t);
+  ps = parse(r.port.bytes);
+  CHECK(ps.size() == 1 && ps[0].payload[2] == kTimeout);
+  CHECK(!r.core.touchActive());
+}
+
+int main() {
+  testCrc();
+  testRle();
+  testHelloAndPing();
+  testShot();
+  testRowReader();
+  testTouch();
+  if (failures) {
+    fprintf(stderr, "%d check(s) failed\n", failures);
+    return 1;
+  }
+  printf("core tests passed\n");
+  return 0;
+}

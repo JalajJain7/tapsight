@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  native:
+    name: Device core tests (C++ on Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make -C test/native test sim
+
+  host:
+    name: Host tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.9", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -e "./host[test,mcp]"
+      - run: pytest -q host/tests
+
+  firmware:
+    name: Build example (${{ matrix.env }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        env: [waveshare_s3_169, release]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ hashFiles('examples/platformio/**/platformio.ini') }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install platformio
+      - run: pio run -d examples/platformio/waveshare_s3_169_lvgl -e ${{ matrix.env }}
+      - name: Release build has no tapsight inside
+        if: matrix.env == 'release'
+        run: |
+          ELF=examples/platformio/waveshare_s3_169_lvgl/.pio/build/release/firmware.elf
+          if strings "$ELF" | grep -q '\[tapsight\]'; then echo "tapsight found in the release build"; exit 1; fi

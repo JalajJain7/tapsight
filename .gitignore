@@ -1,0 +1,9 @@
+.pio/
+build/
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/
+dist/
+*.png
+!docs/*.png

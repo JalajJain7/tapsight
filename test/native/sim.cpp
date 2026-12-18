@@ -1,0 +1,154 @@
+// A pretend board for the host tests: runs the real device core on a
+// pseudo-terminal, so the Python host talks to it exactly as to a USB port.
+//
+// Prints the terminal's path on the first line of stdout, then runs until
+// killed. The screen (240 x 280) is drawn from a formula the tests repeat:
+//   background  pixel(x, y) = ((x & 31) << 11) | ((y & 63) << 5) | ((x + y) & 31)
+//   top bar     y 0-19:     black, white after an odd number of swipes
+//   button      x 60-179, y 100-159: red, green, blue as taps go 0, 1, 2, ...
+//   bottom bar  y 260-279:  yellow after a long press, else background
+// It also prints log lines on the same port, like real firmware.
+//
+// SPDX-License-Identifier: MIT
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <termios.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <vector>
+
+#include "tapsight_core.h"
+
+using namespace tapsight;
+
+static const int W = 240, H = 280;
+static int gFd = -1;
+
+struct PtyPort : Port {
+  void write(const uint8_t* d, size_t n) override {
+    size_t done = 0;
+    while (done < n) {
+      ssize_t w = ::write(gFd, d + done, n - done);
+      if (w > 0) {
+        done += (size_t)w;
+      } else if (w < 0 && (errno == EAGAIN || errno == EINTR)) {
+        usleep(200);
+      } else {
+        return;
+      }
+    }
+  }
+};
+
+static uint32_t nowMs() {
+  timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (uint32_t)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
+}
+static uint32_t nowUs() {
+  timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (uint32_t)(ts.tv_sec * 1000000 + ts.tv_nsec / 1000);
+}
+
+static int taps = 0, swipes = 0;
+static bool longPressed = false;
+
+static void draw(std::vector<uint16_t>& fb) {
+  static const uint16_t kButton[3] = {0xF800, 0x07E0, 0x001F};
+  for (int y = 0; y < H; y++)
+    for (int x = 0; x < W; x++) {
+      uint16_t c = (uint16_t)(((x & 31) << 11) | ((y & 63) << 5) | ((x + y) & 31));
+      if (y < 20) c = (swipes & 1) ? 0xFFFF : 0x0000;
+      if (x >= 60 && x <= 179 && y >= 100 && y <= 159) c = kButton[taps % 3];
+      if (y >= 260 && longPressed) c = 0xFFE0;
+      fb[(size_t)y * W + x] = c;
+    }
+}
+
+int main() {
+  signal(SIGPIPE, SIG_IGN);
+  gFd = posix_openpt(O_RDWR | O_NOCTTY);
+  if (gFd < 0 || grantpt(gFd) || unlockpt(gFd)) {
+    perror("pty");
+    return 1;
+  }
+  // Raw mode on the slave side so bytes pass through untouched.
+  const char* name = ptsname(gFd);
+  int s = open(name, O_RDWR | O_NOCTTY);
+  termios t;
+  tcgetattr(s, &t);
+  cfmakeraw(&t);
+  tcsetattr(s, TCSANOW, &t);
+  printf("%s\n", name);
+  fflush(stdout);
+  fcntl(gFd, F_SETFL, fcntl(gFd, F_GETFL) | O_NONBLOCK);
+
+  static uint8_t scratch[kHeaderSize + kMaxPayload + kTrailerSize];
+  static uint16_t row[W];
+  std::vector<uint16_t> fb((size_t)W * H), shadow((size_t)W * H);
+  PtyPort port;
+  Core core;
+  core.begin(&port, W, H, scratch, row);
+  core.setShadow(shadow.data());
+  core.setTouchEnabled(true);
+  core.setMicros(nowUs);
+  core.setInfoFiller(
+      [](void*, DeviceInfo* i) {
+        i->board = "simulator";
+        i->firmware = "sim-1";
+        i->freeHeap = 300000;
+      },
+      nullptr);
+
+  bool dirty = true, was = false;
+  int startX = 0, startY = 0, lastX = 0;
+  uint32_t pressMs = 0, lastRead = 0, lastLog = 0, logs = 0;
+  for (;;) {
+    const uint32_t now = nowMs();
+    if (dirty) {
+      draw(fb);
+      for (int y = 0; y < H; y += 40) core.area(0, y, W - 1, y + 39, &fb[(size_t)y * W]);
+      dirty = false;
+    }
+    uint8_t buf[256];
+    ssize_t n = read(gFd, buf, sizeof buf);
+    if (n > 0) core.feed(buf, (size_t)n, now);
+    core.tick(now);
+    if (now - lastRead >= 30) {  // the app's input device
+      lastRead = now;
+      int x = 0, y = 0;
+      bool d = core.pointer(&x, &y);
+      if (d && !was) {
+        startX = x;
+        startY = y;
+        pressMs = now;
+      }
+      if (d) lastX = x;
+      if (!d && was) {
+        const int dx = lastX - startX;
+        if (now - pressMs >= 600) {
+          longPressed = true;
+        } else if (dx < -40 || dx > 40) {
+          swipes++;
+        } else if (startX >= 60 && startX <= 179 && startY >= 100 && startY <= 159) {
+          taps++;
+        }
+        dirty = true;
+      }
+      was = d;
+    }
+    if (now - lastLog >= 250) {
+      lastLog = now;
+      char line[64];
+      int len = snprintf(line, sizeof line, "[app] tick %u taps=%d\r\n", (unsigned)logs++, taps);
+      port.write((const uint8_t*)line, (size_t)len);
+    }
+    usleep(2000);
+  }
+}

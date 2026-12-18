@@ -1,0 +1,106 @@
+# tapsight
+
+Let your coding agent see and tap a real ESP32 screen.
+
+tapsight is two small parts: a C++ component in your firmware that can copy
+what the screen shows and play back taps, and a program on your laptop
+(command line and MCP server) that talks to it over the USB cable you already
+flash with. Claude Code, Codex or Cursor can then take a screenshot of the
+real device, tap a button, and look again.
+
+> Status: 0.1 in progress. Screenshots, taps, swipes and long presses work
+> end to end against the simulator in `test/native`; the Waveshare example has
+> not been run on hardware yet.
+
+## Quick start
+
+**1. Add it to the firmware** (PlatformIO):
+
+```ini
+lib_deps = https://github.com/JalajJain7/tapsight.git
+build_flags = -D TAPSIGHT_ENABLE
+```
+
+**2. Two hooks for LVGL 9:**
+
+```cpp
+#include <tapsight.h>
+#include <tapsight_lvgl.h>
+
+static void flush_cb(lv_display_t* d, const lv_area_t* a, uint8_t* px) {
+  tapsight_lvgl_flush(a, px);   // before any byte swap
+  // ... send px to your panel ...
+  lv_display_flush_ready(d);
+}
+
+void setup() {
+  Serial.begin(115200);
+  // ... lv_init(), display and input setup ...
+  Tapsight.begin(Serial, 240, 280, "my-board", "1.0.0");
+  Tapsight.useShadowBuffer();         // a copy of the screen, in PSRAM if present
+  tapsight_lvgl_add_touch(display);   // taps from the laptop
+}
+
+void loop() {
+  lv_timer_handler();
+  Tapsight.poll();
+}
+```
+
+Not using LVGL? Call `Tapsight.area(x1, y1, x2, y2, pixels)` wherever you push
+pixels to the panel, or give `Tapsight.setRowReader()` a function that reads
+rows from your own frame buffer or sprite (`setSwapBytes(true)` for LovyanGFX
+sprites). Read `Tapsight.pointer(&x, &y)` from your input code to get taps.
+
+**3. On the laptop** (from this repo until it is on PyPI):
+
+```sh
+pip install -e "./host[mcp]"
+tapsight info
+tapsight shot screen.png
+tapsight tap 120 200
+tapsight swipe 200 140 20 140
+claude mcp add tapsight -- tapsight mcp --port /dev/cu.usbmodem101
+```
+
+The MCP server gives the agent `device_info`, `screenshot`, `tap`,
+`long_press` and `swipe`.
+
+## How it works
+
+The firmware keeps a copy of each finished frame (or reads rows straight from
+your buffer) and, when asked, sends it row by row, run-length coded, in small
+CRC-checked packets on the same serial port as your logs. Taps go into the UI
+through a second, virtual pointer input next to the real touch screen. The
+laptop does the heavy work: PNG encoding, MCP and, later, picture compare.
+See [docs/PROTOCOL.md](docs/PROTOCOL.md).
+
+## Safety
+
+Everything compiles to nothing unless the build defines `TAPSIGHT_ENABLE`.
+With it on, anyone holding the USB cable can read the screen and send taps,
+and the firmware says so at boot. Leave it out of release builds.
+Screenshots show whatever is on screen, including private data.
+
+## Limits
+
+- The picture is your frame buffer, not the glass: a wrong colour order on the
+  panel or a dark backlight won't show.
+- RGB565 only, no rotation yet.
+- Apps that draw straight to the panel with no buffer need to pass each
+  rectangle to `Tapsight.area()`.
+
+## Repository
+
+| Path | What |
+|---|---|
+| `src/` | Device component (Arduino / PlatformIO library) |
+| `host/` | Python command line and MCP server |
+| `examples/platformio/waveshare_s3_169_lvgl/` | LVGL 9 demo for the Waveshare ESP32-S3-Touch-LCD-1.69 |
+| `test/native/` | Device core unit tests and a simulated board, run on the computer |
+
+Run the tests with `make -C test/native test` and `pytest host/tests`.
+
+## Licence
+
+MIT

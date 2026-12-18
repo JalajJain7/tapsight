@@ -1,0 +1,390 @@
+// SPDX-License-Identifier: MIT
+#include "tapsight_core.h"
+
+#include <string.h>
+
+namespace tapsight {
+
+namespace {
+
+inline void put16(uint8_t* p, uint16_t v) {
+  p[0] = (uint8_t)v;
+  p[1] = (uint8_t)(v >> 8);
+}
+inline void put32(uint8_t* p, uint32_t v) {
+  p[0] = (uint8_t)v;
+  p[1] = (uint8_t)(v >> 8);
+  p[2] = (uint8_t)(v >> 16);
+  p[3] = (uint8_t)(v >> 24);
+}
+inline uint16_t get16(const uint8_t* p) { return (uint16_t)(p[0] | (p[1] << 8)); }
+inline uint16_t swap16(uint16_t v) { return (uint16_t)((v << 8) | (v >> 8)); }
+
+inline int clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+constexpr uint16_t kTapMs = 80;
+constexpr uint16_t kLongPressMs = 800;
+constexpr uint16_t kSwipeMs = 250;
+constexpr uint32_t kReadTimeoutMs = 2000;  // pointer never read: give up
+constexpr uint32_t kMinReadsDown = 2;
+
+}  // namespace
+
+uint16_t crc16(const uint8_t* data, size_t n, uint16_t crc) {
+  for (size_t i = 0; i < n; i++) {
+    crc ^= (uint16_t)data[i] << 8;
+    for (int b = 0; b < 8; b++) crc = (crc & 0x8000) ? (uint16_t)((crc << 1) ^ 0x1021) : (uint16_t)(crc << 1);
+  }
+  return crc;
+}
+
+size_t rleEncodeRow(const uint16_t* px, int w, uint8_t* out, bool swap) {
+  size_t o = 0;
+  int i = 0;
+  while (i < w) {
+    uint16_t c = swap ? swap16(px[i]) : px[i];
+    // length of the run starting at i
+    int run = 1;
+    while (i + run < w && run < 129) {
+      uint16_t n = swap ? swap16(px[i + run]) : px[i + run];
+      if (n != c) break;
+      run++;
+    }
+    if (run >= 2) {
+      out[o++] = (uint8_t)(0x80 + run - 2);
+      put16(out + o, c);
+      o += 2;
+      i += run;
+      continue;
+    }
+    // literal: gather pixels until a run of 2 starts or 128 are taken
+    size_t hdr = o++;
+    int count = 0;
+    while (i < w && count < 128) {
+      uint16_t a = swap ? swap16(px[i]) : px[i];
+      if (i + 1 < w) {
+        uint16_t b = swap ? swap16(px[i + 1]) : px[i + 1];
+        if (a == b) break;
+      }
+      put16(out + o, a);
+      o += 2;
+      i++;
+      count++;
+    }
+    out[hdr] = (uint8_t)(count - 1);
+  }
+  return o;
+}
+
+size_t rleDecodeRow(const uint8_t* in, size_t n, uint16_t* px, int w) {
+  size_t i = 0;
+  int x = 0;
+  while (x < w) {
+    if (i >= n) return 0;
+    uint8_t h = in[i++];
+    if (h < 0x80) {
+      int count = h + 1;
+      if (x + count > w || i + (size_t)count * 2 > n) return 0;
+      for (int k = 0; k < count; k++, i += 2) px[x++] = get16(in + i);
+    } else {
+      int count = h - 0x80 + 2;
+      if (x + count > w || i + 2 > n) return 0;
+      uint16_t c = get16(in + i);
+      i += 2;
+      for (int k = 0; k < count; k++) px[x++] = c;
+    }
+  }
+  return i;
+}
+
+// ---- Core -------------------------------------------------------------------
+
+void Core::begin(Port* port, int w, int h, uint8_t* scratch, uint16_t* rowbuf) {
+  port_ = port;
+  w_ = w;
+  h_ = h;
+  scratch_ = scratch;
+  row_ = rowbuf;
+  inLen_ = 0;
+  script_ = Script();
+}
+
+void Core::setRowReader(RowReader fn, void* ctx) {
+  reader_ = fn;
+  readerCtx_ = ctx;
+}
+
+void Core::setShadow(uint16_t* buf) {
+  shadow_ = buf;
+  shadowFilled_ = false;
+}
+
+void Core::area(int x1, int y1, int x2, int y2, const uint16_t* px) {
+  if (!shadow_ || !px) return;
+  const int srcW = x2 - x1 + 1;
+  if (srcW <= 0 || y2 < y1) return;
+  const int cx1 = clampi(x1, 0, w_ - 1), cx2 = clampi(x2, 0, w_ - 1);
+  const int cy1 = clampi(y1, 0, h_ - 1), cy2 = clampi(y2, 0, h_ - 1);
+  if (cx1 > x2 || cx2 < x1 || cy1 > y2 || cy2 < y1) return;
+  const size_t bytes = (size_t)(cx2 - cx1 + 1) * 2;
+  for (int y = cy1; y <= cy2; y++) {
+    const uint16_t* src = px + (size_t)(y - y1) * srcW + (cx1 - x1);
+    memcpy(shadow_ + (size_t)y * w_ + cx1, src, bytes);
+  }
+  shadowFilled_ = true;
+}
+
+void Core::sendPacket(uint8_t type, const uint8_t* payload, size_t n) {
+  if (!port_ || n > kMaxPayload) return;
+  uint8_t* p = scratch_;
+  if (n && payload != p + kHeaderSize) memcpy(p + kHeaderSize, payload, n);
+  p[0] = kSync0;
+  p[1] = kSync1;
+  p[2] = type;
+  put16(p + 3, (uint16_t)n);
+  put16(p + kHeaderSize + n, crc16(p + 2, 3 + n));
+  port_->write(p, kHeaderSize + n + kTrailerSize);
+}
+
+void Core::sendAck(uint16_t id, uint8_t status) {
+  uint8_t p[3];
+  put16(p, id);
+  p[2] = status;
+  sendPacket(kAck, p, sizeof p);
+}
+
+void Core::sendInfo() {
+  DeviceInfo info;
+  if (infoFn_) infoFn_(infoCtx_, &info);
+  const char* fw = info.firmware ? info.firmware : "";
+  const char* board = info.board ? info.board : "";
+  size_t fl = strlen(fw), bl = strlen(board);
+  if (fl > 64) fl = 64;
+  if (bl > 64) bl = 64;
+  uint8_t p[16 + 2 + 64 + 64];
+  size_t o = 0;
+  p[o++] = kProtocolVersion;
+  put16(p + o, (uint16_t)w_);
+  o += 2;
+  put16(p + o, (uint16_t)h_);
+  o += 2;
+  p[o++] = 1;  // pixel format: RGB565
+  p[o++] = (uint8_t)(((reader_ || shadow_) ? kCapShot : 0) | (touchOn_ ? kCapTouch : 0));
+  put32(p + o, info.freeHeap);
+  o += 4;
+  put32(p + o, info.freePsram);
+  o += 4;
+  p[o++] = (uint8_t)fl;
+  memcpy(p + o, fw, fl);
+  o += fl;
+  p[o++] = (uint8_t)bl;
+  memcpy(p + o, board, bl);
+  o += bl;
+  sendPacket(kInfo, p, o);
+}
+
+bool Core::readRow(int y, uint16_t* out) {
+  if (reader_) return reader_(readerCtx_, y, out, w_);
+  if (shadow_ && shadowFilled_) {
+    memcpy(out, shadow_ + (size_t)y * w_, (size_t)w_ * 2);
+    return true;
+  }
+  return false;
+}
+
+void Core::sendShot(uint16_t id, uint8_t flags) {
+  if (!reader_ && !(shadow_ && shadowFilled_)) {
+    sendAck(id, shadow_ ? kNoFrame : kUnsupported);
+    return;
+  }
+  const uint32_t t0 = micros_ ? micros_() : 0;
+  const bool raw = flags & 1;
+  const uint8_t enc = raw ? kRaw565 : kRle565;
+  {
+    uint8_t p[7];
+    put16(p, id);
+    put16(p + 2, (uint16_t)w_);
+    put16(p + 4, (uint16_t)h_);
+    p[6] = enc;
+    sendPacket(kShotBegin, p, sizeof p);
+  }
+  uint8_t* payload = scratch_ + kHeaderSize;
+  const size_t rowMax = raw ? (size_t)w_ * 2 : rleRowMax(w_);
+  size_t used = 6;
+  int y0 = 0, rows = 0;
+  uint32_t total = 0;
+  bool ok = true;
+  for (int y = 0; y < h_; y++) {
+    if (used + rowMax > kMaxPayload && rows) {
+      put16(payload, id);
+      put16(payload + 2, (uint16_t)y0);
+      put16(payload + 4, (uint16_t)rows);
+      sendPacket(kShotRows, payload, used);
+      total += used - 6;
+      used = 6;
+      rows = 0;
+    }
+    if (!rows) y0 = y;
+    if (!readRow(y, row_)) {
+      ok = false;
+      break;
+    }
+    if (raw) {
+      for (int x = 0; x < w_; x++) {
+        uint16_t c = swap_ ? (uint16_t)((row_[x] << 8) | (row_[x] >> 8)) : row_[x];
+        put16(payload + used + (size_t)x * 2, c);
+      }
+      used += (size_t)w_ * 2;
+    } else {
+      used += rleEncodeRow(row_, w_, payload + used, swap_);
+    }
+    rows++;
+  }
+  if (rows && ok) {
+    put16(payload, id);
+    put16(payload + 2, (uint16_t)y0);
+    put16(payload + 4, (uint16_t)rows);
+    sendPacket(kShotRows, payload, used);
+    total += used - 6;
+  }
+  uint8_t p[11];
+  put16(p, id);
+  put32(p + 2, micros_ ? micros_() - t0 : 0);
+  put32(p + 6, total);
+  p[10] = ok ? kOk : kNoFrame;
+  sendPacket(kShotEnd, p, sizeof p);
+}
+
+void Core::handle(uint8_t type, const uint8_t* p, size_t n, uint32_t nowMs) {
+  switch (type) {
+    case kHello:
+      sendInfo();
+      break;
+    case kPing:
+      sendPacket(kPong, p, n);
+      break;
+    case kShot:
+      if (n < 3) {
+        sendAck(n >= 2 ? get16(p) : 0, kBadRequest);
+        break;
+      }
+      sendShot(get16(p), p[2]);
+      break;
+    case kTouch: {
+      if (n < 13) {
+        sendAck(n >= 2 ? get16(p) : 0, kBadRequest);
+        break;
+      }
+      const uint16_t id = get16(p);
+      const uint8_t kind = p[2];
+      if (!touchOn_) {
+        sendAck(id, kUnsupported);
+        break;
+      }
+      if (script_.active) {
+        sendAck(id, kBusy);
+        break;
+      }
+      if (kind < kTap || kind > kSwipe) {
+        sendAck(id, kBadRequest);
+        break;
+      }
+      Script s;
+      s.active = true;
+      s.id = id;
+      s.kind = kind;
+      s.x1 = (int16_t)clampi((int16_t)get16(p + 3), 0, w_ - 1);
+      s.y1 = (int16_t)clampi((int16_t)get16(p + 5), 0, h_ - 1);
+      s.x2 = (int16_t)clampi((int16_t)get16(p + 7), 0, w_ - 1);
+      s.y2 = (int16_t)clampi((int16_t)get16(p + 9), 0, h_ - 1);
+      s.durMs = get16(p + 11);
+      if (!s.durMs) s.durMs = kind == kTap ? kTapMs : kind == kLongPress ? kLongPressMs : kSwipeMs;
+      script_ = s;
+      tick(nowMs);
+      break;
+    }
+    default:
+      break;  // unknown types are ignored so newer hosts can probe
+  }
+}
+
+void Core::feed(const uint8_t* data, size_t n, uint32_t nowMs) {
+  for (size_t i = 0; i < n; i++) {
+    const uint8_t b = data[i];
+    if (inLen_ == 0) {
+      if (b == kSync0) in_[inLen_++] = b;
+      continue;
+    }
+    if (inLen_ == 1) {
+      if (b == kSync1) in_[inLen_++] = b;
+      else inLen_ = (b == kSync0) ? 1 : 0;
+      continue;
+    }
+    in_[inLen_++] = b;
+    if (inLen_ < kHeaderSize) continue;
+    const size_t len = get16(in_ + 3);
+    if (len > kMaxInPayload) {
+      inLen_ = 0;
+      continue;
+    }
+    if (inLen_ < kHeaderSize + len + kTrailerSize) continue;
+    const uint16_t want = get16(in_ + kHeaderSize + len);
+    inLen_ = 0;
+    if (crc16(in_ + 2, 3 + len) == want) handle(in_[2], in_ + kHeaderSize, len, nowMs);
+  }
+}
+
+void Core::tick(uint32_t nowMs) {
+  Script& s = script_;
+  if (!s.active) return;
+  if (!s.started) {
+    s.started = true;
+    s.startMs = nowMs;
+    s.down = true;
+    s.curX = s.x1;
+    s.curY = s.y1;
+  }
+  const uint32_t el = nowMs - s.startMs;
+  if (!s.released) {
+    if (s.kind == kSwipe) {
+      if (el < s.durMs) {
+        s.curX = (int16_t)(s.x1 + ((int32_t)(s.x2 - s.x1) * (int32_t)el) / s.durMs);
+        s.curY = (int16_t)(s.y1 + ((int32_t)(s.y2 - s.y1) * (int32_t)el) / s.durMs);
+      } else {
+        s.curX = s.x2;
+        s.curY = s.y2;
+      }
+    }
+    if (el >= s.durMs && s.readsDown >= kMinReadsDown) {
+      s.released = true;
+      s.down = false;
+      s.readsUp = 0;
+    }
+  } else if (s.readsUp >= 1) {
+    const uint16_t id = s.id;
+    s = Script();
+    sendAck(id, kOk);
+    return;
+  }
+  if (el > (uint32_t)s.durMs + kReadTimeoutMs) {
+    const uint16_t id = s.id;
+    s = Script();
+    sendAck(id, kTimeout);
+  }
+}
+
+bool Core::pointer(int* x, int* y) {
+  Script& s = script_;
+  if (!s.active || !s.started) return false;
+  if (x) *x = s.curX;
+  if (y) *y = s.curY;
+  if (s.down) {
+    // a swipe only counts reads once the finger reached the end
+    if (s.kind != kSwipe || (s.curX == s.x2 && s.curY == s.y2)) s.readsDown++;
+    return true;
+  }
+  s.readsUp++;
+  return false;
+}
+
+}  // namespace tapsight

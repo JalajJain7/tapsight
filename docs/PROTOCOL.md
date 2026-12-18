@@ -1,0 +1,68 @@
+# tapsight wire protocol, version 1
+
+The host and the device exchange small binary packets over the same serial
+port the firmware uses for its log. Anything that is not a valid packet is log
+text, so `Serial.print()` keeps working.
+
+## Packet
+
+| Bytes | Field |
+|---|---|
+| 0 | `0xA5` |
+| 1 | `0x54` (`T`) |
+| 2 | type |
+| 3-4 | payload length, little-endian, at most 4096 (64 host to device) |
+| 5.. | payload |
+| last 2 | CRC-16/CCITT-FALSE of type, length and payload, little-endian |
+
+The device writes each packet with a single write, so a log line printed
+elsewhere can't land inside it. A packet with a bad CRC is read as log text
+and the reader looks for the next `0xA5 0x54`. All numbers are little-endian.
+
+## Host to device
+
+| Type | Name | Payload |
+|---|---|---|
+| `0x01` | HELLO | u8 host protocol version |
+| `0x02` | SHOT | u16 request id, u8 flags (bit 0: raw pixels instead of run-length) |
+| `0x03` | TOUCH | u16 id, u8 kind (1 tap, 2 long press, 3 swipe), i16 x1, y1, x2, y2, u16 duration ms (0 = default: 80, 800, 250) |
+| `0x04` | PING | up to 64 bytes, echoed back |
+
+## Device to host
+
+| Type | Name | Payload |
+|---|---|---|
+| `0x81` | INFO | u8 protocol, u16 width, u16 height, u8 pixel format (1 = RGB565), u8 caps (bit 0 screenshot, bit 1 touch), u32 free heap, u32 free PSRAM, u8 length + firmware text, u8 length + board text |
+| `0x82` | SHOT_BEGIN | u16 id, u16 width, u16 height, u8 encoding (0 raw, 1 run-length) |
+| `0x83` | SHOT_ROWS | u16 id, u16 first row, u16 row count, encoded rows |
+| `0x84` | SHOT_END | u16 id, u32 capture time in µs, u32 picture bytes sent, u8 status |
+| `0x85` | ACK | u16 id, u8 status |
+| `0x87` | PONG | the PING payload |
+
+Status: 0 ok, 1 busy (a touch is still playing), 2 not supported by this
+firmware, 3 bad request, 4 no frame drawn yet, 5 the app never read the
+injected touch (no input device attached).
+
+A SHOT is answered by SHOT_BEGIN, then SHOT_ROWS until every row has been
+sent, then SHOT_END; or by a single ACK when there is nothing to send. A TOUCH
+is answered by ACK when the gesture has finished and the app has seen the
+finger lift.
+
+## Pixels
+
+RGB565, one 16-bit value per pixel, little-endian on the wire. With run-length
+coding each row stands alone, so the device never needs more than one row of
+scratch space:
+
+- header `h < 0x80`: `h + 1` literal pixels follow, 2 bytes each
+- header `h >= 0x80`: the next pixel repeats `h - 0x80 + 2` times (2 to 129)
+
+A flat 240-pixel row is 6 bytes.
+
+## Touch playback
+
+The device holds the injected finger down for the requested time and until
+the app has read it at least twice, then lifts it and waits until the app has
+read the release before it answers. This keeps short taps from being missed by
+an input device that polls every 30 ms. A swipe moves the finger in a straight
+line from the start to the end point over the duration.

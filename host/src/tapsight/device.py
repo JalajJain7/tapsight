@@ -1,0 +1,218 @@
+"""Talks to a board running the tapsight device component over a serial port."""
+
+from __future__ import annotations
+
+import struct
+import time
+from array import array
+from dataclasses import dataclass, field
+from typing import Callable, List, Optional
+
+import serial  # pyserial
+from serial.tools import list_ports
+
+from . import protocol as P
+from .png import encode_png
+
+# USB IDs of common ESP32 boards' USB ports: Espressif's own (S2, S3, C3, C6),
+# Silicon Labs CP210x, WCH CH340/CH9102 and FTDI.
+KNOWN_VIDS = {0x303A: "Espressif USB", 0x10C4: "CP210x", 0x1A86: "CH34x", 0x0403: "FTDI"}
+
+
+class TapsightError(Exception):
+    pass
+
+
+@dataclass
+class Frame:
+    width: int
+    height: int
+    pixels: array  # RGB565, row by row
+    capture_ms: float  # time on the device, as it reports
+    total_ms: float  # request to last byte, on this computer
+    wire_bytes: int
+
+    def png(self) -> bytes:
+        return encode_png(self.width, self.height, self.pixels)
+
+    def save_png(self, path: str) -> None:
+        with open(path, "wb") as f:
+            f.write(self.png())
+
+    def pixel(self, x: int, y: int) -> int:
+        return self.pixels[y * self.width + x]
+
+
+def candidate_ports() -> List[str]:
+    return [p.device for p in list_ports.comports() if p.vid in KNOWN_VIDS]
+
+
+def find_port() -> str:
+    ports = candidate_ports()
+    if len(ports) == 1:
+        return ports[0]
+    if not ports:
+        raise TapsightError("no ESP32 serial port found; pass --port")
+    raise TapsightError("several serial ports found (%s); pass --port" % ", ".join(ports))
+
+
+class Device:
+    """One open connection. Keep it open: on some boards opening the port resets them."""
+
+    def __init__(
+        self,
+        port: Optional[str] = None,
+        baud: int = 115200,
+        timeout: float = 5.0,
+        on_log: Optional[Callable[[str], None]] = None,
+        _serial: Optional[serial.Serial] = None,
+    ) -> None:
+        self.port = port or find_port()
+        self.timeout = timeout
+        self.on_log = on_log
+        self._parser = P.PacketParser()
+        self._pending: List[P.Packet] = []
+        self._next_id = 1
+        self.info: Optional[P.Info] = None
+        if _serial is not None:
+            self._ser = _serial
+        else:
+            s = serial.Serial()
+            s.port = self.port
+            s.baudrate = baud
+            s.timeout = 0.02
+            # Leave DTR and RTS low: toggling them is how esptool resets an
+            # ESP32, so asserting them on open can restart the board.
+            s.dtr = False
+            s.rts = False
+            s.open()
+            self._ser = s
+
+    # -- plumbing -------------------------------------------------------------
+
+    def close(self) -> None:
+        self._ser.close()
+
+    def __enter__(self) -> "Device":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def _id(self) -> int:
+        i = self._next_id
+        self._next_id = (self._next_id % 0xFFFF) + 1
+        return i
+
+    def _send(self, msg_type: int, payload: bytes = b"") -> None:
+        self._ser.write(P.encode_packet(msg_type, payload))
+        self._ser.flush()
+
+    def _events(self, deadline: float) -> List[P.Event]:
+        while True:
+            n = self._ser.in_waiting
+            data = self._ser.read(n if n else 1)
+            if data:
+                events = self._parser.feed(data)
+                packets = []
+                for e in events:
+                    if isinstance(e, P.LogLine):
+                        if self.on_log:
+                            self.on_log(e.text)
+                    else:
+                        packets.append(e)
+                if packets:
+                    return packets
+            if time.monotonic() > deadline:
+                raise TapsightError(
+                    "no answer from the device on %s; is tapsight built in (TAPSIGHT_ENABLE) and poll() called?" % self.port
+                )
+
+    def _wait(self, want: Callable[[P.Packet], bool], timeout: Optional[float] = None) -> P.Packet:
+        # Packets that arrive together are queued; ones nobody waits for (late
+        # answers to an earlier request) are dropped as they are passed over.
+        deadline = time.monotonic() + (self.timeout if timeout is None else timeout)
+        while True:
+            while self._pending:
+                p = self._pending.pop(0)
+                if want(p):
+                    return p
+            self._pending.extend(self._events(deadline))
+
+    def drain_logs(self, seconds: float = 0.0) -> None:
+        end = time.monotonic() + seconds
+        while True:
+            data = self._ser.read(self._ser.in_waiting or 1)
+            if data:
+                for e in self._parser.feed(data):
+                    if isinstance(e, P.LogLine) and self.on_log:
+                        self.on_log(e.text)
+            if time.monotonic() >= end:
+                return
+
+    # -- requests -------------------------------------------------------------
+
+    def hello(self) -> P.Info:
+        self._send(P.HELLO, bytes([P.PROTOCOL_VERSION]))
+        p = self._wait(lambda p: p.type == P.INFO)
+        self.info = P.Info.parse(p.payload)
+        return self.info
+
+    def ping(self, data: bytes = b"ping") -> float:
+        t0 = time.monotonic()
+        self._send(P.PING, data)
+        self._wait(lambda p: p.type == P.PONG and p.payload == data)
+        return (time.monotonic() - t0) * 1000
+
+    def screenshot(self, raw: bool = False) -> Frame:
+        rid = self._id()
+        t0 = time.monotonic()
+        self._send(P.SHOT, struct.pack("<HB", rid, 1 if raw else 0))
+
+        def mine(p: P.Packet) -> bool:
+            return p.type in (P.SHOT_BEGIN, P.SHOT_ROWS, P.SHOT_END, P.ACK) and struct.unpack_from("<H", p.payload)[0] == rid
+
+        first = self._wait(mine)
+        if first.type == P.ACK:
+            raise TapsightError("screenshot failed: " + P.status_text(first.payload[2]))
+        if first.type != P.SHOT_BEGIN:
+            raise TapsightError("screenshot: unexpected packet 0x%02x" % first.type)
+        _, w, h, enc = struct.unpack_from("<HHHB", first.payload)
+        pixels = array("H", bytes(w * h * 2))
+        seen = 0
+        wire = 0
+        while True:
+            p = self._wait(mine)
+            if p.type == P.SHOT_ROWS:
+                wire += len(p.payload)
+                for y, row in P.iter_rows(p.payload, w, enc):
+                    if y >= h:
+                        raise TapsightError("row %d is outside the %d-row screen" % (y, h))
+                    pixels[y * w : (y + 1) * w] = row
+                    seen += 1
+            elif p.type == P.SHOT_END:
+                _, cap_us, _total = struct.unpack_from("<HII", p.payload)
+                status = p.payload[10] if len(p.payload) > 10 else 0
+                if status:
+                    raise TapsightError("screenshot failed: " + P.status_text(status))
+                break
+        if seen != h:
+            raise TapsightError("screenshot incomplete: %d of %d rows arrived" % (seen, h))
+        return Frame(w, h, pixels, cap_us / 1000.0, (time.monotonic() - t0) * 1000, wire)
+
+    def _touch(self, kind: int, x1: int, y1: int, x2: int = 0, y2: int = 0, duration_ms: int = 0) -> None:
+        rid = self._id()
+        self._send(P.TOUCH, P.touch_payload(rid, kind, x1, y1, x2, y2, duration_ms))
+        wait = self.timeout + duration_ms / 1000.0 + 2.5
+        p = self._wait(lambda p: p.type == P.ACK and struct.unpack_from("<H", p.payload)[0] == rid, wait)
+        if p.payload[2]:
+            raise TapsightError("touch failed: " + P.status_text(p.payload[2]))
+
+    def tap(self, x: int, y: int, duration_ms: int = 0) -> None:
+        self._touch(P.TAP, x, y, duration_ms=duration_ms)
+
+    def long_press(self, x: int, y: int, duration_ms: int = 0) -> None:
+        self._touch(P.LONG_PRESS, x, y, duration_ms=duration_ms)
+
+    def swipe(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int = 0) -> None:
+        self._touch(P.SWIPE, x1, y1, x2, y2, duration_ms)
