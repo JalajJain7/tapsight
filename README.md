@@ -14,12 +14,15 @@ real device, tap a button, and look again.
 
 ## Quick start
 
-**1. Add it to the firmware** (PlatformIO):
+**1. Add it to the firmware.** PlatformIO:
 
 ```ini
 lib_deps = https://github.com/JalajJain7/tapsight.git
 build_flags = -D TAPSIGHT_ENABLE
 ```
+
+Arduino IDE: install the library from a ZIP of this repo, then put
+`#define TAPSIGHT_ENABLE` above `#include <tapsight.h>` in your sketch.
 
 **2. Two hooks for LVGL 9:**
 
@@ -107,6 +110,18 @@ With it on, anyone holding the USB cable can read the screen and send taps,
 and the firmware says so at boot. Leave it out of release builds.
 Screenshots show whatever is on screen, including private data.
 
+## Boards and libraries
+
+| Board | Display library | Capture | Status |
+|---|---|---|---|
+| Waveshare ESP32-S3-Touch-LCD-1.69 | LVGL 9 | copy in PSRAM | example builds in CI, hardware test pending |
+| Waveshare ESP32-S3-Touch-LCD-1.69 | LovyanGFX sprite | rows from the sprite | example builds in CI, hardware test pending |
+| ESP32-2432S028R ("Cheap Yellow Display") | TFT_eSPI | rows read back from the ILI9341 | example builds in CI, hardware test pending |
+| Any ESP32 | your own buffer | rows from your buffer | builds in CI |
+
+Your board isn't here? It most likely works already: tapsight only needs the
+pixels you draw and a serial port. Please open an issue with what you tried.
+
 ## Limits
 
 - The picture is your frame buffer, not the glass: a wrong colour order on the
@@ -122,6 +137,9 @@ Screenshots show whatever is on screen, including private data.
 | `src/` | Device component (Arduino / PlatformIO library) |
 | `host/` | Python command line and MCP server |
 | `examples/platformio/waveshare_s3_169_lvgl/` | LVGL 9 demo for the Waveshare ESP32-S3-Touch-LCD-1.69 |
+| `examples/platformio/waveshare_s3_169_sprite/` | LovyanGFX sprite drawing app, same board, no LVGL |
+| `examples/platformio/cheap_yellow_display/` | TFT_eSPI on the ESP32-2432S028R: no PSRAM, reads rows back from the panel |
+| `examples/RowReader/` | Arduino sketch with your own frame buffer, any ESP32 |
 | `test/native/` | Device core unit tests and a simulated board, run on the computer |
 
 Run the tests with `make -C test/native test` and `pytest host/tests`.

@@ -27,24 +27,48 @@ jobs:
       - run: pytest -q host/tests
 
   firmware:
-    name: Build example (${{ matrix.env }})
+    name: Build ${{ matrix.name }}
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        env: [waveshare_s3_169, release]
+        include:
+          - name: Waveshare LVGL example
+            dir: examples/platformio/waveshare_s3_169_lvgl
+            env: waveshare_s3_169
+          - name: Waveshare LVGL example, release build
+            dir: examples/platformio/waveshare_s3_169_lvgl
+            env: release
+          - name: Waveshare LovyanGFX sprite example
+            dir: examples/platformio/waveshare_s3_169_sprite
+            env: waveshare_s3_169_sprite
+          - name: Cheap Yellow Display example
+            dir: examples/platformio/cheap_yellow_display
+            env: cyd
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
         with:
           path: ~/.platformio
-          key: pio-${{ hashFiles('examples/platformio/**/platformio.ini') }}
+          key: pio-${{ matrix.env }}-${{ hashFiles(format('{0}/platformio.ini', matrix.dir)) }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install platformio
-      - run: pio run -d examples/platformio/waveshare_s3_169_lvgl -e ${{ matrix.env }}
+      - run: pio run -d ${{ matrix.dir }} -e ${{ matrix.env }}
       - name: Release build has no tapsight inside
         if: matrix.env == 'release'
         run: |
-          ELF=examples/platformio/waveshare_s3_169_lvgl/.pio/build/release/firmware.elf
+          ELF=${{ matrix.dir }}/.pio/build/release/firmware.elf
           if strings "$ELF" | grep -q '\[tapsight\]'; then echo "tapsight found in the release build"; exit 1; fi
+
+  arduino-sketch:
+    name: Build the RowReader sketch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install platformio
+      - run: pio ci examples/RowReader/RowReader.ino --lib=. --board=esp32dev --board=esp32-s3-devkitc-1
