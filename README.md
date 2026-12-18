@@ -1,6 +1,11 @@
 # tapsight
 
+[![CI](https://github.com/JalajJain7/tapsight/actions/workflows/ci.yml/badge.svg)](https://github.com/JalajJain7/tapsight/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Let your coding agent see and tap a real ESP32 screen.
+
+<!-- demo GIF goes here: agent takes a screenshot, fixes a cut-off button, flashes, taps it, test passes -->
 
 tapsight is two small parts: a C++ component in your firmware that can copy
 what the screen shows and play back taps, and a program on your laptop
@@ -11,6 +16,14 @@ real device, tap a button, and look again.
 > Status: 0.1 in progress. Screenshots, taps, swipes and long presses work
 > end to end against the simulator in `test/native`; the Waveshare example has
 > not been run on hardware yet.
+
+## Why
+
+Agents can already edit UI code and flash a board, but then they're blind:
+they read the serial log, or look at a simulator that doesn't match the real
+panel, touch chip or memory limits. tapsight closes that loop on the real
+device, and the same pictures become regression tests you can run on the
+desk or in CI.
 
 ## Quick start
 
