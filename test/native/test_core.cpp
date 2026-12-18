@@ -318,7 +318,44 @@ static void testTouch() {
   CHECK(!r.core.touchActive());
 }
 
+static void testButtonsAndFps() {
+  Rig r(10, 10);
+  r.send(kButton, {1, 0, 0, 0, 0});
+  auto ps = parse(r.port.bytes);
+  CHECK(ps.size() == 1 && ps[0].payload[2] == kUnsupported);
+  r.core.setButtons(2);
+  r.port.bytes.clear();
+  r.send(kButton, {2, 0, 5, 0, 0});  // no button 5
+  r.send(kButton, {3, 0, 1, 100, 0}, 1000);
+  CHECK(r.core.button(1) && !r.core.button(0));
+  r.send(kButton, {4, 0, 0, 0, 0}, 1010);  // busy
+  r.core.tick(1050);
+  CHECK(r.core.button(1));
+  r.core.tick(1101);
+  CHECK(!r.core.button(1));
+  r.core.tick(1140);
+  ps = parse(r.port.bytes);
+  CHECK(ps.size() == 3);
+  if (ps.size() == 3) {
+    CHECK(g16(ps[0].payload, 0) == 2 && ps[0].payload[2] == kBadRequest);
+    CHECK(g16(ps[1].payload, 0) == 4 && ps[1].payload[2] == kBusy);
+    CHECK(g16(ps[2].payload, 0) == 3 && ps[2].payload[2] == kOk);
+  }
+  for (uint32_t t = 0; t <= 2000; t += 40) r.core.frameDone(t);  // 25 fps
+  CHECK(r.core.fpsX10() == 250);
+  r.port.bytes.clear();
+  r.send(kHello, {1});
+  ps = parse(r.port.bytes);
+  CHECK(ps.size() == 1);
+  if (ps.size() == 1) {
+    auto& p = ps[0].payload;
+    CHECK(p[6] & kCapButtons);
+    CHECK(p[p.size() - 3] == 2 && g16(p, p.size() - 2) == 250);
+  }
+}
+
 int main() {
+  testButtonsAndFps();
   testCrc();
   testRle();
   testHelloAndPing();

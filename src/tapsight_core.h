@@ -28,6 +28,7 @@ enum MsgType : uint8_t {
   kShot = 0x02,
   kTouch = 0x03,
   kPing = 0x04,
+  kButton = 0x05,
   // device -> host
   kInfo = 0x81,
   kShotBegin = 0x82,
@@ -60,6 +61,7 @@ enum TouchKind : uint8_t {
 enum Caps : uint8_t {
   kCapShot = 1 << 0,
   kCapTouch = 1 << 1,
+  kCapButtons = 1 << 2,
 };
 
 // CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF). crc16("123456789") == 0x29B1.
@@ -119,6 +121,12 @@ class Core {
   void setInfoFiller(InfoFiller fn, void* ctx) { infoFn_ = fn; infoCtx_ = ctx; }
   void setMicros(MicrosFn fn) { micros_ = fn; }
   void setTouchEnabled(bool on) { touchOn_ = on; }
+  // Physical buttons the host may press (0 = none). The app reads them with
+  // button(i) next to its real GPIO reads.
+  void setButtons(uint8_t count) { buttons_ = count; }
+  bool button(int index) const { return btn_.active && btn_.started && btn_.index == index && btn_.down; }
+  // Call once per finished frame; gives the host a frame rate.
+  void frameDone(uint32_t nowMs);
 
   // Bytes from the host. Bytes that are not part of a packet are ignored.
   void feed(const uint8_t* data, size_t n, uint32_t nowMs);
@@ -129,6 +137,7 @@ class Core {
   // Each call counts as one read, so a tap lasts until the app has seen it.
   bool pointer(int* x, int* y);
   bool touchActive() const { return script_.active; }
+  uint16_t fpsX10() const { return fpsX10_; }
 
   int width() const { return w_; }
   int height() const { return h_; }
@@ -176,6 +185,18 @@ class Core {
     int16_t curX = 0, curY = 0;
     bool down = false;
   } script_;
+
+  uint8_t buttons_ = 0;
+  struct ButtonScript {
+    bool active = false, started = false, down = false;
+    uint16_t id = 0;
+    uint8_t index = 0;
+    uint16_t durMs = 0;
+    uint32_t startMs = 0;
+  } btn_;
+
+  uint32_t frames_ = 0, fpsStart_ = 0;
+  uint16_t fpsX10_ = 0;
 };
 
 }  // namespace tapsight

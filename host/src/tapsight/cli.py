@@ -33,7 +33,10 @@ def cmd_info(args: argparse.Namespace) -> int:
         print("board:     %s" % (i.board or "-"))
         print("firmware:  %s" % (i.firmware or "-"))
         print("screen:    %d x %d, RGB565" % (i.width, i.height))
-        print("can do:    %s" % (", ".join(n for n, ok in (("screenshot", i.can_shoot), ("touch", i.can_touch)) if ok) or "nothing yet"))
+        print("can do:    %s" % (", ".join(n for n, ok in (("screenshot", i.can_shoot), ("touch", i.can_touch), ("buttons", i.buttons > 0)) if ok) or "nothing yet"))
+        print("buttons:   %d" % i.buttons)
+        if i.fps:
+            print("frames:    %.1f per second" % i.fps)
         print("free heap: %d bytes, PSRAM %d bytes" % (i.free_heap, i.free_psram))
         print("round trip %.1f ms" % d.ping())
     return 0
@@ -68,10 +71,53 @@ def cmd_swipe(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_button(args: argparse.Namespace) -> int:
+    with _device(args) as d:
+        d.press_button(args.index, args.ms)
+    return 0
+
+
+def cmd_wait(args: argparse.Namespace) -> int:
+    with _device(args) as d:
+        f = d.wait_until_still(timeout=args.wait)
+        if args.out:
+            f.save_png(args.out)
+        print("screen is still" + (", saved %s" % args.out if args.out else ""))
+    return 0
+
+
+def cmd_golden(args: argparse.Namespace) -> int:
+    with _device(args) as d:
+        print("saved", d.wait_until_still().save_golden(args.name, args.goldens))
+    return 0
+
+
+def cmd_compare(args: argparse.Namespace) -> int:
+    with _device(args) as d:
+        r = d.wait_until_still().compare(args.name, args.tolerance, args.max_diff / 100.0, (), args.goldens)
+    print(r.summary())
+    if not r.match and args.diff and r.diff_png:
+        with open(args.diff, "wb") as f:
+            f.write(r.diff_png)
+        print("diff picture:", args.diff)
+    return 0 if r.match else 1
+
+
+def cmd_view(args: argparse.Namespace) -> int:
+    from .view import serve
+
+    d = _device(args)
+    try:
+        serve(d, port=args.http_port, open_browser=not args.no_browser)
+    finally:
+        d.close()
+    return 0
+
+
 def cmd_mcp(args: argparse.Namespace) -> int:
     from .mcp_server import run
 
-    run(args.port or os.environ.get("TAPSIGHT_PORT"), baud=args.baud, timeout=args.timeout)
+    run(args.port or os.environ.get("TAPSIGHT_PORT"), baud=args.baud, timeout=args.timeout, goldens=args.goldens)
     return 0
 
 
@@ -111,7 +157,36 @@ def build_parser() -> argparse.ArgumentParser:
     sw.add_argument("--ms", type=int, default=0, help="swipe time (default 250)")
     sw.set_defaults(fn=cmd_swipe)
 
-    m = sub.add_parser("mcp", parents=[common], help="run as an MCP server for coding agents (needs tapsight[mcp])")
+    b = sub.add_parser("button", parents=[common], help="press a physical button")
+    b.add_argument("index", type=int, nargs="?", default=0)
+    b.add_argument("--ms", type=int, default=0, help="how long it stays down (default 120)")
+    b.set_defaults(fn=cmd_button)
+
+    w = sub.add_parser("wait", parents=[common], help="wait until the screen stops changing")
+    w.add_argument("out", nargs="?", help="also save that screen as PNG")
+    w.add_argument("--wait", type=float, default=5.0, help="give up after this many seconds")
+    w.set_defaults(fn=cmd_wait)
+
+    goldens = argparse.ArgumentParser(add_help=False)
+    goldens.add_argument("--goldens", help="folder of reference pictures (default: $TAPSIGHT_GOLDENS or tests/screens)")
+
+    g = sub.add_parser("golden", parents=[common, goldens], help="save the screen as a reference picture")
+    g.add_argument("name")
+    g.set_defaults(fn=cmd_golden)
+
+    c = sub.add_parser("compare", parents=[common, goldens], help="compare the screen with a reference picture (exit 1 if it differs)")
+    c.add_argument("name")
+    c.add_argument("--tolerance", type=int, default=0, help="allowed difference per colour channel, 0-255")
+    c.add_argument("--max-diff", type=float, default=0.0, help="percent of pixels allowed to differ")
+    c.add_argument("--diff", help="write the diff picture here when it differs")
+    c.set_defaults(fn=cmd_compare)
+
+    v = sub.add_parser("view", parents=[common], help="mirror the screen in your browser; click to tap")
+    v.add_argument("--http-port", type=int, default=8722)
+    v.add_argument("--no-browser", action="store_true")
+    v.set_defaults(fn=cmd_view)
+
+    m = sub.add_parser("mcp", parents=[common, goldens], help="run as an MCP server for coding agents (needs tapsight[mcp])")
     m.set_defaults(fn=cmd_mcp)
     return ap
 

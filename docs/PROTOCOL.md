@@ -27,12 +27,13 @@ and the reader looks for the next `0xA5 0x54`. All numbers are little-endian.
 | `0x02` | SHOT | u16 request id, u8 flags (bit 0: raw pixels instead of run-length) |
 | `0x03` | TOUCH | u16 id, u8 kind (1 tap, 2 long press, 3 swipe), i16 x1, y1, x2, y2, u16 duration ms (0 = default: 80, 800, 250) |
 | `0x04` | PING | up to 64 bytes, echoed back |
+| `0x05` | BUTTON | u16 id, u8 button index, u16 duration ms (0 = 120) |
 
 ## Device to host
 
 | Type | Name | Payload |
 |---|---|---|
-| `0x81` | INFO | u8 protocol, u16 width, u16 height, u8 pixel format (1 = RGB565), u8 caps (bit 0 screenshot, bit 1 touch), u32 free heap, u32 free PSRAM, u8 length + firmware text, u8 length + board text |
+| `0x81` | INFO | u8 protocol, u16 width, u16 height, u8 pixel format (1 = RGB565), u8 caps (bit 0 screenshot, bit 1 touch, bit 2 buttons), u32 free heap, u32 free PSRAM, u8 length + firmware text, u8 length + board text, u8 button count, u16 frames per second × 10 (0 if the app doesn't report it) |
 | `0x82` | SHOT_BEGIN | u16 id, u16 width, u16 height, u8 encoding (0 raw, 1 run-length) |
 | `0x83` | SHOT_ROWS | u16 id, u16 first row, u16 row count, encoded rows |
 | `0x84` | SHOT_END | u16 id, u32 capture time in µs, u32 picture bytes sent, u8 status |
@@ -46,7 +47,11 @@ injected touch (no input device attached).
 A SHOT is answered by SHOT_BEGIN, then SHOT_ROWS until every row has been
 sent, then SHOT_END; or by a single ACK when there is nothing to send. A TOUCH
 is answered by ACK when the gesture has finished and the app has seen the
-finger lift.
+finger lift. A BUTTON holds the button down for the duration, then answers
+30 ms after the release.
+
+Fields may be added to the end of a payload in later versions; readers ignore
+what they don't know.
 
 ## Pixels
 

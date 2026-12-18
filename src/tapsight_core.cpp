@@ -25,6 +25,7 @@ inline int clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v
 constexpr uint16_t kTapMs = 80;
 constexpr uint16_t kLongPressMs = 800;
 constexpr uint16_t kSwipeMs = 250;
+constexpr uint16_t kButtonMs = 120;
 constexpr uint32_t kReadTimeoutMs = 2000;  // pointer never read: give up
 constexpr uint32_t kMinReadsDown = 2;
 
@@ -161,7 +162,7 @@ void Core::sendInfo() {
   size_t fl = strlen(fw), bl = strlen(board);
   if (fl > 64) fl = 64;
   if (bl > 64) bl = 64;
-  uint8_t p[16 + 2 + 64 + 64];
+  uint8_t p[16 + 2 + 64 + 64 + 3];
   size_t o = 0;
   p[o++] = kProtocolVersion;
   put16(p + o, (uint16_t)w_);
@@ -169,7 +170,7 @@ void Core::sendInfo() {
   put16(p + o, (uint16_t)h_);
   o += 2;
   p[o++] = 1;  // pixel format: RGB565
-  p[o++] = (uint8_t)(((reader_ || shadow_) ? kCapShot : 0) | (touchOn_ ? kCapTouch : 0));
+  p[o++] = (uint8_t)(((reader_ || shadow_) ? kCapShot : 0) | (touchOn_ ? kCapTouch : 0) | (buttons_ ? kCapButtons : 0));
   put32(p + o, info.freeHeap);
   o += 4;
   put32(p + o, info.freePsram);
@@ -180,6 +181,10 @@ void Core::sendInfo() {
   p[o++] = (uint8_t)bl;
   memcpy(p + o, board, bl);
   o += bl;
+  // added fields; older hosts stop reading before them
+  p[o++] = buttons_;
+  put16(p + o, fpsX10_);
+  o += 2;
   sendPacket(kInfo, p, o);
 }
 
@@ -303,6 +308,33 @@ void Core::handle(uint8_t type, const uint8_t* p, size_t n, uint32_t nowMs) {
       tick(nowMs);
       break;
     }
+    case kButton: {
+      if (n < 5) {
+        sendAck(n >= 2 ? get16(p) : 0, kBadRequest);
+        break;
+      }
+      const uint16_t id = get16(p);
+      if (!buttons_) {
+        sendAck(id, kUnsupported);
+        break;
+      }
+      if (btn_.active) {
+        sendAck(id, kBusy);
+        break;
+      }
+      if (p[2] >= buttons_) {
+        sendAck(id, kBadRequest);
+        break;
+      }
+      ButtonScript b;
+      b.active = true;
+      b.id = id;
+      b.index = p[2];
+      b.durMs = get16(p + 3) ? get16(p + 3) : kButtonMs;
+      btn_ = b;
+      tick(nowMs);
+      break;
+    }
     default:
       break;  // unknown types are ignored so newer hosts can probe
   }
@@ -334,7 +366,32 @@ void Core::feed(const uint8_t* data, size_t n, uint32_t nowMs) {
   }
 }
 
+void Core::frameDone(uint32_t nowMs) {
+  if (!frames_) fpsStart_ = nowMs;
+  frames_++;
+  const uint32_t el = nowMs - fpsStart_;
+  if (el >= 1000) {
+    fpsX10_ = (uint16_t)(((frames_ - 1) * 10000u) / el);
+    frames_ = 1;
+    fpsStart_ = nowMs;
+  }
+}
+
 void Core::tick(uint32_t nowMs) {
+  if (btn_.active) {
+    if (!btn_.started) {
+      btn_.started = true;
+      btn_.down = true;
+      btn_.startMs = nowMs;
+    } else if (btn_.down && nowMs - btn_.startMs >= btn_.durMs) {
+      btn_.down = false;
+      btn_.startMs = nowMs;
+    } else if (!btn_.down && nowMs - btn_.startMs >= 30) {  // let the app see the release
+      const uint16_t id = btn_.id;
+      btn_ = ButtonScript();
+      sendAck(id, kOk);
+    }
+  }
   Script& s = script_;
   if (!s.active) return;
   if (!s.started) {

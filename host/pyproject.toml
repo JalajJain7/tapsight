@@ -24,6 +24,9 @@ test = ["pytest>=7"]
 [project.scripts]
 tapsight = "tapsight.cli:main"
 
+[project.entry-points.pytest11]
+tapsight = "tapsight.pytest_plugin"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/tapsight"]
 

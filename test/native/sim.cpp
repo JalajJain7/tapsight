@@ -7,6 +7,7 @@
 //   top bar     y 0-19:     black, white after an odd number of swipes
 //   button      x 60-179, y 100-159: red, green, blue as taps go 0, 1, 2, ...
 //   bottom bar  y 260-279:  yellow after a long press, else background
+//   button 0 (a physical key) sets the taps back to 0
 // It also prints log lines on the same port, like real firmware.
 //
 // SPDX-License-Identifier: MIT
@@ -97,6 +98,7 @@ int main() {
   core.begin(&port, W, H, scratch, row);
   core.setShadow(shadow.data());
   core.setTouchEnabled(true);
+  core.setButtons(1);
   core.setMicros(nowUs);
   core.setInfoFiller(
       [](void*, DeviceInfo* i) {
@@ -106,7 +108,7 @@ int main() {
       },
       nullptr);
 
-  bool dirty = true, was = false;
+  bool dirty = true, was = false, keyWas = false;
   int startX = 0, startY = 0, lastX = 0;
   uint32_t pressMs = 0, lastRead = 0, lastLog = 0, logs = 0;
   for (;;) {
@@ -115,6 +117,9 @@ int main() {
       draw(fb);
       for (int y = 0; y < H; y += 40) core.area(0, y, W - 1, y + 39, &fb[(size_t)y * W]);
       dirty = false;
+      core.frameDone(now);
+    } else if (now % 50 < 3) {
+      core.frameDone(now);  // a steady ~20 fps redraw, like an idle UI
     }
     uint8_t buf[256];
     ssize_t n = read(gFd, buf, sizeof buf);
@@ -143,6 +148,12 @@ int main() {
       }
       was = d;
     }
+    const bool key = core.button(0);
+    if (key && !keyWas) {
+      taps = 0;
+      dirty = true;
+    }
+    keyWas = key;
     if (now - lastLog >= 250) {
       lastLog = now;
       char line[64];

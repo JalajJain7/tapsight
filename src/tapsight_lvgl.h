@@ -1,7 +1,7 @@
 // tapsight helpers for LVGL 9. Include after lvgl.h.
 //
 //   static void my_flush(lv_display_t* d, const lv_area_t* a, uint8_t* px) {
-//     tapsight_lvgl_flush(a, px);          // first, before any byte swap
+//     tapsight_lvgl_flush(d, a, px);       // first, before any byte swap
 //     ... send px to the panel ...
 //     lv_display_flush_ready(d);
 //   }
@@ -23,8 +23,9 @@
 #error "tapsight_lvgl.h needs LVGL 9"
 #endif
 
-inline void tapsight_lvgl_flush(const lv_area_t* area, const uint8_t* px_map) {
+inline void tapsight_lvgl_flush(lv_display_t* disp, const lv_area_t* area, const uint8_t* px_map) {
   Tapsight.area(area->x1, area->y1, area->x2, area->y2, (const uint16_t*)px_map);
+  if (disp && lv_display_flush_is_last(disp)) Tapsight.frameDone();
 }
 
 inline void tapsight_lvgl_read_cb(lv_indev_t* indev, lv_indev_data_t* data) {

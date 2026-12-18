@@ -1,6 +1,7 @@
 """End to end: the Python host against the real device core running on a pty."""
 
 import asyncio
+import time
 
 import pytest
 
@@ -103,3 +104,127 @@ def test_mcp_tools(sim_port):
         assert tuple(rgb[(120 * W + 100) * 3 : (120 * W + 100) * 3 + 3]) == rgb565_to_rgb(GREEN)
 
     asyncio.run(go())
+
+
+def test_button_and_info_extras(sim_port):
+    with Device(sim_port) as d:
+        i = d.hello()
+        assert i.buttons == 1
+        d.tap(100, 120)
+        assert d.screenshot().pixel(100, 120) == GREEN
+        d.press_button(0)
+        assert d.wait_until_still().pixel(100, 120) == RED
+        with pytest.raises(TapsightError, match="bad request"):
+            d.press_button(3)
+        time.sleep(1.2)
+        assert d.hello().fps > 0
+
+
+def test_goldens(sim_port, tmp_path):
+    with Device(sim_port) as d:
+        d.wait_until_still().save_golden("home", str(tmp_path))
+        assert d.screenshot().compare("home", directory=str(tmp_path)).match
+        d.tap(100, 120)
+        r = d.wait_until_still().compare("home", directory=str(tmp_path))
+        assert not r.match
+        assert r.box == (60, 100, 120, 60)
+        assert r.diff_pixels == 120 * 60
+        assert d.screenshot().compare("home", ignore=[(60, 100, 120, 60)], directory=str(tmp_path)).match
+
+
+def test_cli(sim_port, tmp_path, capsys):
+    from tapsight.cli import main
+
+    out = tmp_path / "s.png"
+    assert main(["shot", str(out), "--port", sim_port]) == 0
+    assert decode_png_rgb(out.read_bytes())[:2] == (W, H)
+    g = str(tmp_path / "g")
+    assert main(["golden", "start", "--port", sim_port, "--goldens", g]) == 0
+    assert main(["compare", "start", "--port", sim_port, "--goldens", g]) == 0
+    assert main(["tap", "100", "120", "--port", sim_port]) == 0
+    diff = tmp_path / "d.png"
+    assert main(["compare", "start", "--port", sim_port, "--goldens", g, "--diff", str(diff)]) == 1
+    assert diff.exists()
+    assert main(["button", "--port", sim_port]) == 0
+    assert main(["info", "--port", sim_port]) == 0
+    assert "simulator" in capsys.readouterr().out
+
+
+def test_view_server(sim_port):
+    import json
+    import threading
+    import urllib.request
+
+    from tapsight.view import make_server
+
+    with Device(sim_port) as d:
+        srv = make_server(d, port=0)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = "http://127.0.0.1:%d" % srv.server_address[1]
+        try:
+            assert json.load(urllib.request.urlopen(base + "/info"))["width"] == W
+            png = urllib.request.urlopen(base + "/shot.png").read()
+            assert decode_png_rgb(png)[:2] == (W, H)
+            req = urllib.request.Request(base + "/tap?x=100&y=120", method="POST")
+            assert urllib.request.urlopen(req).read() == b"tap done"
+            assert d.screenshot().pixel(100, 120) == GREEN
+            # Another site's page can't drive it
+            req = urllib.request.Request(base + "/tap?x=1&y=1", method="POST", headers={"Origin": "http://evil.example"})
+            with pytest.raises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(req)
+            assert e.value.code == 403
+            req = urllib.request.Request(base + "/info", headers={"Host": "evil.example"})
+            with pytest.raises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(req)
+            assert e.value.code == 421
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+
+def test_mcp_golden_tools(sim_port, tmp_path):
+    mcp_server = pytest.importorskip("tapsight.mcp_server")
+
+    def texts(res):
+        blocks = getattr(res, "content", None) or (res[0] if isinstance(res, tuple) else res)
+        return [getattr(b, "text", "") for b in blocks], [b for b in blocks if getattr(b, "type", "") == "image"]
+
+    async def go():
+        server = mcp_server.build_server(sim_port, goldens=str(tmp_path))
+        t, _ = texts(await server.call_tool("compare", {"name": "home"}))
+        assert "no reference" in t[0]
+        t, _ = texts(await server.call_tool("save_golden", {"name": "home"}))
+        assert "home.png" in t[0]
+        t, imgs = texts(await server.call_tool("compare", {"name": "home"}))
+        assert t[0].startswith("MATCH") and not imgs
+        await server.call_tool("tap", {"x": 100, "y": 120})
+        t, imgs = texts(await server.call_tool("compare", {"name": "home"}))
+        assert t[0].startswith("MISMATCH") and len(imgs) == 1
+        t, _ = texts(await server.call_tool("press_button", {"index": 0}))
+        assert "button 0" in t[0]
+        t, _ = texts(await server.call_tool("compare", {"name": "home"}))
+        assert t[0].startswith("MATCH")
+
+    asyncio.run(go())
+
+
+pytest_plugins = ["pytester"]
+
+
+def test_pytest_plugin(sim_port, pytester):
+    pytester.makepyfile(
+        """
+        def test_home(screen):
+            assert screen.matches("home")
+            screen.tap(100, 120)
+            assert not screen.matches("home")
+            screen.press_button(0)
+            assert screen.matches("home")
+        """
+    )
+    res = pytester.runpytest("--tapsight-port", sim_port)
+    res.assert_outcomes(passed=1)
+    assert (pytester.path / "tests" / "screens" / "home.png").exists()
+    assert (pytester.path / "tests" / "screens" / ".diffs" / "home.diff.png").exists()
+    res = pytester.runpytest()
+    res.assert_outcomes(skipped=1)

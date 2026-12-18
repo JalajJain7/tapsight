@@ -21,6 +21,7 @@ HELLO = 0x01
 SHOT = 0x02
 TOUCH = 0x03
 PING = 0x04
+BUTTON = 0x05
 # device -> host
 INFO = 0x81
 SHOT_BEGIN = 0x82
@@ -38,6 +39,7 @@ SWIPE = 3
 
 CAP_SHOT = 1
 CAP_TOUCH = 2
+CAP_BUTTONS = 4
 
 STATUS = {
     0: "ok",
@@ -207,6 +209,8 @@ class Info:
     free_psram: int
     firmware: str
     board: str
+    buttons: int = 0
+    fps: float = 0.0  # frames per second the app reports, 0 if it doesn't
 
     @property
     def can_shoot(self) -> bool:
@@ -220,8 +224,12 @@ class Info:
     def parse(cls, p: bytes) -> "Info":
         proto, w, h, fmt, caps, heap, psram = struct.unpack_from("<BHHBBII", p, 0)
         fw, off = _str(p, 15)
-        board, _ = _str(p, off)
-        return cls(proto, w, h, fmt, caps, heap, psram, fw, board)
+        board, off = _str(p, off)
+        buttons, fps = 0, 0.0
+        if len(p) >= off + 3:
+            buttons = p[off]
+            fps = struct.unpack_from("<H", p, off + 1)[0] / 10.0
+        return cls(proto, w, h, fmt, caps, heap, psram, fw, board, buttons, fps)
 
 
 def touch_payload(req_id: int, kind: int, x1: int, y1: int, x2: int = 0, y2: int = 0, duration_ms: int = 0) -> bytes:

@@ -9,6 +9,7 @@
 //   Tapsight.useShadowBuffer();         // keep a copy of what was drawn
 //   ... in your display flush callback, before any byte swapping:
 //   Tapsight.area(x1, y1, x2, y2, pixels);
+//   Tapsight.frameDone();               // optional, after the last area
 //   ... in loop():
 //   Tapsight.poll();
 //
@@ -48,6 +49,14 @@ class TapsightClass {
   // For the app's input device: true while the injected finger is down.
   bool pointer(int* x, int* y);
 
+  // Physical buttons the host may press. Read them next to your GPIO reads:
+  //   bool pressed = digitalRead(0) == LOW || Tapsight.button(0);
+  void setButtons(uint8_t count);
+  bool button(int index);
+
+  // Optional: call once per finished frame so the host can see the frame rate.
+  void frameDone();
+
   // Reads host requests and runs touch playback. Call every loop().
   void poll();
 
@@ -72,6 +81,9 @@ class TapsightClass {
   void area(int, int, int, int, const uint16_t*) {}
   void enableTouch(bool = true) {}
   bool pointer(int*, int*) { return false; }
+  void setButtons(uint8_t) {}
+  bool button(int) { return false; }
+  void frameDone() {}
   void poll() {}
   bool started() const { return false; }
 };

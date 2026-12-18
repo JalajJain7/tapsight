@@ -1,4 +1,7 @@
-"""MCP server: gives a coding agent screenshot, tap, long_press and swipe tools.
+"""MCP server: gives a coding agent the screen.
+
+Tools: device_info, screenshot, tap, long_press, swipe, press_button,
+wait_until_still, save_golden and compare.
 
     claude mcp add tapsight -- uvx "tapsight[mcp]" mcp --port /dev/cu.usbmodem101
 
@@ -23,7 +26,13 @@ except ImportError:
 from .device import Device, TapsightError
 
 
-def build_server(port: Optional[str], baud: int = 115200, timeout: float = 5.0, device: Optional[Device] = None) -> FastMCP:
+def build_server(
+    port: Optional[str],
+    baud: int = 115200,
+    timeout: float = 5.0,
+    device: Optional[Device] = None,
+    goldens: Optional[str] = None,
+) -> FastMCP:
     server = FastMCP("tapsight")
     lock = threading.Lock()
     state = {"dev": device}
@@ -58,7 +67,9 @@ def build_server(port: Optional[str], baud: int = 115200, timeout: float = 5.0, 
             return (
                 f"board: {i.board or '-'}\nfirmware: {i.firmware or '-'}\nscreen: {i.width} x {i.height} pixels\n"
                 f"supports: {', '.join(caps) or 'nothing'}\nfree heap: {i.free_heap} bytes, PSRAM: {i.free_psram} bytes\n"
-                "coordinates: x from the left edge, y from the top, in screen pixels"
+                f"physical buttons: {i.buttons}\n"
+                + (f"frame rate: {i.fps:.1f} fps\n" if i.fps else "")
+                + "coordinates: x from the left edge, y from the top, in screen pixels"
             )
 
         return run(f)
@@ -86,8 +97,43 @@ def build_server(port: Optional[str], baud: int = 115200, timeout: float = 5.0, 
         run(lambda d: d.swipe(x1, y1, x2, y2, ms))
         return f"swiped ({x1}, {y1}) to ({x2}, {y2})"
 
+    @server.tool()
+    def press_button(index: int = 0, ms: int = 0) -> str:
+        """Presses one of the board's physical buttons (device_info says how many)."""
+        run(lambda d: d.press_button(index, ms))
+        return f"pressed button {index}"
+
+    @server.tool()
+    def wait_until_still(timeout_s: float = 5.0) -> Image:
+        """Waits until the screen stops changing (animations done) and returns that screenshot."""
+        return run(lambda d: Image(data=d.wait_until_still(timeout=timeout_s).png(), format="png"))
+
+    @server.tool()
+    def save_golden(name: str) -> str:
+        """Saves the current screen as the reference picture `name` (tests/screens/<name>.png)."""
+        path = run(lambda d: d.wait_until_still().save_golden(name, goldens))
+        return f"saved {path}"
+
+    @server.tool()
+    def compare(name: str, tolerance: int = 0, max_diff_percent: float = 0.0) -> list:
+        """Compares the current screen with the reference picture `name`. Returns
+        a summary and, when they differ, a diff image (differences in magenta)."""
+
+        def f(d: Device):
+            frame = d.wait_until_still()
+            try:
+                r = frame.compare(name, tolerance, max_diff_percent / 100.0, (), goldens)
+            except FileNotFoundError:
+                return [f"no reference picture named {name!r} yet; save one with save_golden"]
+            out = [("MATCH: " if r.match else "MISMATCH: ") + r.summary()]
+            if not r.match and r.diff_png:
+                out.append(Image(data=r.diff_png, format="png"))
+            return out
+
+        return run(f)
+
     return server
 
 
-def run(port: Optional[str], baud: int = 115200, timeout: float = 5.0) -> None:
-    build_server(port, baud, timeout).run()
+def run(port: Optional[str], baud: int = 115200, timeout: float = 5.0, goldens: Optional[str] = None) -> None:
+    build_server(port, baud, timeout, goldens=goldens).run()

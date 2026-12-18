@@ -12,7 +12,8 @@ import serial  # pyserial
 from serial.tools import list_ports
 
 from . import protocol as P
-from .png import encode_png
+from .compare import Comparison, compare_rgb, load_golden, save_golden
+from .png import encode_png, rgb565_to_rgb_bytes
 
 # USB IDs of common ESP32 boards' USB ports: Espressif's own (S2, S3, C3, C6),
 # Silicon Labs CP210x, WCH CH340/CH9102 and FTDI.
@@ -41,6 +42,21 @@ class Frame:
 
     def pixel(self, x: int, y: int) -> int:
         return self.pixels[y * self.width + x]
+
+    def rgb(self) -> bytes:
+        return rgb565_to_rgb_bytes(self.pixels)
+
+    def same_as(self, other: "Frame") -> bool:
+        return self.width == other.width and self.height == other.height and self.pixels == other.pixels
+
+    def compare(self, name: str, tolerance: int = 0, max_diff_fraction: float = 0.0, ignore=(), directory: Optional[str] = None) -> Comparison:
+        """Compares with the saved reference picture `name` (tests/screens/<name>.png by default)."""
+        rw, rh, ref = load_golden(name, directory)
+        return compare_rgb(self.width, self.height, self.rgb(), rw, rh, ref, tolerance, max_diff_fraction, ignore)
+
+    def save_golden(self, name: str, directory: Optional[str] = None) -> str:
+        """Saves this frame as the reference picture `name`; returns its path."""
+        return save_golden(self.png(), name, directory)
 
 
 def candidate_ports() -> List[str]:
@@ -199,6 +215,29 @@ class Device:
         if seen != h:
             raise TapsightError("screenshot incomplete: %d of %d rows arrived" % (seen, h))
         return Frame(w, h, pixels, cap_us / 1000.0, (time.monotonic() - t0) * 1000, wire)
+
+    def wait_until_still(self, timeout: float = 5.0, settle: int = 2) -> Frame:
+        """Takes screenshots until `settle` in a row are identical (animations
+        done), and returns the last one. Raises if the screen keeps changing."""
+        deadline = time.monotonic() + timeout
+        last = self.screenshot()
+        same = 1
+        while same < settle:
+            if time.monotonic() > deadline:
+                raise TapsightError("the screen kept changing for %.1f s" % timeout)
+            f = self.screenshot()
+            same = same + 1 if f.same_as(last) else 1
+            last = f
+        return last
+
+    def press_button(self, index: int, duration_ms: int = 0) -> None:
+        """Presses one of the board's physical buttons, if the firmware exposes it."""
+        rid = self._id()
+        self._send(P.BUTTON, struct.pack("<HBH", rid, index, duration_ms))
+        wait = self.timeout + duration_ms / 1000.0 + 2.5
+        p = self._wait(lambda p: p.type == P.ACK and struct.unpack_from("<H", p.payload)[0] == rid, wait)
+        if p.payload[2]:
+            raise TapsightError("button press failed: " + P.status_text(p.payload[2]))
 
     def _touch(self, kind: int, x1: int, y1: int, x2: int = 0, y2: int = 0, duration_ms: int = 0) -> None:
         rid = self._id()

@@ -28,7 +28,7 @@ build_flags = -D TAPSIGHT_ENABLE
 #include <tapsight_lvgl.h>
 
 static void flush_cb(lv_display_t* d, const lv_area_t* a, uint8_t* px) {
-  tapsight_lvgl_flush(a, px);   // before any byte swap
+  tapsight_lvgl_flush(d, a, px);   // before any byte swap
   // ... send px to your panel ...
   lv_display_flush_ready(d);
 }
@@ -64,7 +64,32 @@ claude mcp add tapsight -- tapsight mcp --port /dev/cu.usbmodem101
 ```
 
 The MCP server gives the agent `device_info`, `screenshot`, `tap`,
-`long_press` and `swipe`.
+`long_press`, `swipe`, `press_button`, `wait_until_still`, `save_golden` and
+`compare` (with a diff picture).
+
+More from the command line:
+
+```sh
+tapsight view                     # the screen in a browser tab: click to tap, drag to swipe
+tapsight golden home              # save the screen as tests/screens/home.png
+tapsight compare home --diff d.png
+tapsight button 0                 # press a physical button the firmware exposes
+```
+
+## Picture tests
+
+Installing the host adds a pytest plugin:
+
+```python
+def test_settings_opens(screen):
+    screen.tap(200, 30)
+    assert screen.matches("settings")          # tests/screens/settings.png
+    assert screen.matches("clock", ignore=[(0, 0, 240, 20)], tolerance=8)
+```
+
+Run `pytest --tapsight-port /dev/cu.usbmodem101`. A missing reference is
+saved from the screen on the first run; `--tapsight-update` saves them all
+again. A mismatch leaves `tests/screens/.diffs/<name>.diff.png`.
 
 ## How it works
 

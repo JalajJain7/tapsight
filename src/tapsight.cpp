@@ -99,6 +99,12 @@ void TapsightClass::enableTouch(bool on) { core_.setTouchEnabled(on); }
 
 bool TapsightClass::pointer(int* x, int* y) { return io_ ? core_.pointer(x, y) : false; }
 
+void TapsightClass::setButtons(uint8_t count) { core_.setButtons(count); }
+bool TapsightClass::button(int index) { return io_ ? core_.button(index) : false; }
+void TapsightClass::frameDone() {
+  if (io_) core_.frameDone(millis());
+}
+
 void TapsightClass::poll() {
   if (!io_) return;
   uint8_t buf[64];

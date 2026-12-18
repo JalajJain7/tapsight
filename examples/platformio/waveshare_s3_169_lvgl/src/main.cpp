@@ -107,7 +107,7 @@ static void touchReadCb(lv_indev_t*, lv_indev_data_t* data) {
 // ---- LVGL glue ----------------------------------------------------------------
 
 static void flushCb(lv_display_t* disp, const lv_area_t* a, uint8_t* px) {
-  tapsight_lvgl_flush(a, px);  // copy for screenshots, before the panel gets it
+  tapsight_lvgl_flush(disp, a, px);  // copy for screenshots, before the panel gets it
   const int w = a->x2 - a->x1 + 1, h = a->y2 - a->y1 + 1;
   lcd.pushImage(a->x1, a->y1, w, h, (const lgfx::rgb565_t*)px);
   lv_display_flush_ready(disp);
@@ -183,13 +183,27 @@ void setup() {
   Tapsight.begin(Serial, kW, kH, "waveshare-s3-1.69", "demo 0.1");
   Tapsight.useShadowBuffer();
   tapsight_lvgl_add_touch(disp);
+  Tapsight.setButtons(1);  // button 0: the BOOT key, which resets the count
+  pinMode(0, INPUT_PULLUP);
 
   buildUi();
   Serial.println("demo: ready");
 }
 
+static void checkBootKey() {
+  static bool was = false;
+  const bool down = digitalRead(0) == LOW || Tapsight.button(0);
+  if (down && !was) {
+    count = 0;
+    lv_label_set_text(countLabel, "Tapped 0");
+    Serial.println("demo: BOOT key, count reset");
+  }
+  was = down;
+}
+
 void loop() {
   lv_timer_handler();
   Tapsight.poll();
+  checkBootKey();
   delay(5);
 }
