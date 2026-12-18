@@ -1,0 +1,36 @@
+name: Board report
+description: Tell us how tapsight went on your board, working or not
+labels: ["board report"]
+body:
+  - type: input
+    id: board
+    attributes:
+      label: Board
+      placeholder: e.g. LilyGO T-Display S3
+    validations:
+      required: true
+  - type: input
+    id: display
+    attributes:
+      label: Panel, touch chip and display library
+      placeholder: e.g. ST7789 170x320, no touch, LVGL 9.2
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options:
+        - Screenshots and taps work
+        - Screenshots work, taps don't
+        - Nothing works yet
+    validations:
+      required: true
+  - type: input
+    id: speed
+    attributes:
+      label: Time per screenshot
+      description: tapsight shot prints it
+  - type: textarea
+    id: notes
+    attributes:
+      label: Setup notes
+      description: Anything you had to change. A link to your code is welcome.

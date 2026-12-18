@@ -1,0 +1,15 @@
+name: Idea or request
+description: Something tapsight should do
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The job, not the solution. "My agent can't tell when the loading spinner is done" is more useful than "add a spinner detector".
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea

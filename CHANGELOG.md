@@ -1,0 +1,27 @@
+# Changelog
+
+All notable changes to this project are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- Device component for Arduino and PlatformIO: a framed, CRC-checked protocol
+  that shares the serial port with log output; run-length coded RGB565
+  screenshots sent row by row; tap, long press and swipe playback through a
+  virtual pointer; physical button presses; frame rate reporting. Compiled out
+  unless `TAPSIGHT_ENABLE` is defined.
+- Capture from a shadow copy (LVGL flush hook), or rows read from your own
+  buffer, a sprite or the panel itself.
+- LVGL 9 helpers: one-line flush hook and a host-driven pointer input.
+- Host: `tapsight` command line (`info`, `shot`, `tap`, `long-press`, `swipe`,
+  `button`, `wait`, `golden`, `compare`, `view`), an MCP server with the same
+  tools, a pytest plugin with `screen.matches(name)`, and picture compare with
+  diff images.
+- Examples: Waveshare ESP32-S3-Touch-LCD-1.69 with LVGL 9 and with a
+  LovyanGFX sprite, the Cheap Yellow Display with TFT_eSPI, and a plain
+  Arduino sketch.
+- Tests: device core unit tests and a simulated board, so the host is tested
+  end to end without hardware.

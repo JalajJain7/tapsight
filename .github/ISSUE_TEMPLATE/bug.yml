@@ -1,0 +1,34 @@
+name: Bug report
+description: Something doesn't work the way the README says
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, what you expected, and what you got instead.
+    validations:
+      required: true
+  - type: input
+    id: board
+    attributes:
+      label: Board
+      placeholder: e.g. Waveshare ESP32-S3-Touch-LCD-1.69
+    validations:
+      required: true
+  - type: input
+    id: display
+    attributes:
+      label: Display library and version
+      placeholder: e.g. LVGL 9.2.2, LovyanGFX 1.2.7
+  - type: input
+    id: host
+    attributes:
+      label: Computer and tapsight version
+      placeholder: e.g. macOS 15, tapsight 0.1.0 (tapsight --version)
+  - type: textarea
+    id: logs
+    attributes:
+      label: Output
+      description: Run the command again with --logs and paste what it printed. Leave out anything private.
+      render: text
