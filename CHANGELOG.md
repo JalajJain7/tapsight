@@ -8,6 +8,14 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
+- LVGL display rotation: taps are turned back into the panel's own
+  orientation, so screen coordinates land right at 90, 180 and 270 degrees.
+- LVGL integration test that runs the hooks against a real LVGL 9 build.
+
+## [0.1.0-alpha.1] - 2026-12-19
+
+### Added
+
 - Device component for Arduino and PlatformIO: a framed, CRC-checked protocol
   that shares the serial port with log output; run-length coded RGB565
   screenshots sent row by row; tap, long press and swipe playback through a

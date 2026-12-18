@@ -19,6 +19,7 @@ all welcome, and "it works on my board" is useful too.
 | `src/tapsight_lvgl.h` | LVGL 9 helpers | C++11 |
 | `host/src/tapsight/` | command line, MCP server, pytest plugin, browser view | Python 3.10+ |
 | `test/native/` | core unit tests and a simulated board on a pseudo-terminal | C++ |
+| `test/lvgl/` | the LVGL hooks against a real LVGL 9 build | C++ |
 | `docs/PROTOCOL.md` | the wire format | |
 
 ## Running the tests

@@ -10,7 +10,10 @@
 //   Tapsight.useShadowBuffer();
 //   tapsight_lvgl_add_touch(display);     // taps from the host
 //
-// The flush hook assumes LV_COLOR_DEPTH 16 and no rotation.
+// The flush hook assumes LV_COLOR_DEPTH 16. With display rotation, pass the
+// rotated size to Tapsight.begin() (lv_display_get_horizontal_resolution and
+// lv_display_get_vertical_resolution): screenshots and taps then use the
+// coordinates you see on the screen.
 //
 // SPDX-License-Identifier: MIT
 #pragma once
@@ -28,10 +31,38 @@ inline void tapsight_lvgl_flush(lv_display_t* disp, const lv_area_t* area, const
   if (disp && lv_display_flush_is_last(disp)) Tapsight.frameDone();
 }
 
+// LVGL turns pointer input from the panel's own orientation into the rotated
+// one; this does the opposite, so the host's screen coordinates land right.
+inline void tapsight_lvgl_unrotate(lv_display_t* disp, int* x, int* y) {
+  if (!disp) return;
+  const lv_display_rotation_t rot = lv_display_get_rotation(disp);
+  const bool turned = rot == LV_DISPLAY_ROTATION_90 || rot == LV_DISPLAY_ROTATION_270;
+  // the panel's own (unrotated) size
+  const int pw = (int)(turned ? lv_display_get_vertical_resolution(disp) : lv_display_get_horizontal_resolution(disp));
+  const int ph = (int)(turned ? lv_display_get_horizontal_resolution(disp) : lv_display_get_vertical_resolution(disp));
+  const int lx = *x, ly = *y;
+  switch (rot) {
+    case LV_DISPLAY_ROTATION_90:
+      *x = ly;
+      *y = ph - 1 - lx;
+      break;
+    case LV_DISPLAY_ROTATION_180:
+      *x = pw - 1 - lx;
+      *y = ph - 1 - ly;
+      break;
+    case LV_DISPLAY_ROTATION_270:
+      *x = pw - 1 - ly;
+      *y = lx;
+      break;
+    default:
+      break;
+  }
+}
+
 inline void tapsight_lvgl_read_cb(lv_indev_t* indev, lv_indev_data_t* data) {
-  (void)indev;
   int x = 0, y = 0;
   if (Tapsight.pointer(&x, &y)) {
+    tapsight_lvgl_unrotate(lv_indev_get_display(indev), &x, &y);
     data->point.x = (int32_t)x;
     data->point.y = (int32_t)y;
     data->state = LV_INDEV_STATE_PRESSED;

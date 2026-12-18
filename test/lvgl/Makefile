@@ -1,0 +1,31 @@
+# Runs tapsight_lvgl.h against a real LVGL 9 on the computer:
+#   make LVGL=/path/to/lvgl test
+# (CI clones LVGL v9.2.2 next to it.)
+LVGL ?= lvgl
+CC ?= gcc
+CXX ?= g++
+OUT ?= build
+DEFS = -DLV_CONF_SKIP -DLV_COLOR_DEPTH=16 -DLV_USE_LOG=0 -DTAPSIGHT_ENABLE
+CFLAGS = -O1 -g $(DEFS) -I$(LVGL)
+CXXFLAGS = -std=c++17 -O1 -g -Wall -Wextra $(DEFS) -I$(LVGL) -Istub -I../../src
+
+LV_SRC := $(shell find $(LVGL)/src -name '*.c' 2>/dev/null)
+LV_OBJ := $(patsubst $(LVGL)/%.c,$(OUT)/lv/%.o,$(LV_SRC))
+
+$(OUT)/lv/%.o: $(LVGL)/%.c
+	@mkdir -p $(dir $@)
+	@$(CC) $(CFLAGS) -c $< -o $@
+
+$(OUT)/liblvgl.a: $(LV_OBJ)
+	@ar rcs $@ $^
+
+$(OUT)/test_lvgl: test_lvgl.cpp ../../src/tapsight_core.cpp ../../src/tapsight_lvgl.h ../../src/tapsight.h $(OUT)/liblvgl.a
+	$(CXX) $(CXXFLAGS) -o $@ test_lvgl.cpp ../../src/tapsight_core.cpp $(OUT)/liblvgl.a -lm
+
+test: $(OUT)/test_lvgl
+	./$(OUT)/test_lvgl
+
+clean:
+	rm -rf $(OUT)
+
+.PHONY: test clean

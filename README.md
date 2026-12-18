@@ -139,7 +139,9 @@ pixels you draw and a serial port. Please open an issue with what you tried.
 
 - The picture is your frame buffer, not the glass: a wrong colour order on the
   panel or a dark backlight won't show.
-- RGB565 only, no rotation yet.
+- RGB565 only. LVGL display rotation is handled (pass the rotated size to
+  `Tapsight.begin()`); with other libraries, give tapsight rows in the
+  orientation people see.
 - Apps that draw straight to the panel with no buffer need to pass each
   rectangle to `Tapsight.area()`.
 
@@ -154,8 +156,11 @@ pixels you draw and a serial port. Please open an issue with what you tried.
 | `examples/platformio/cheap_yellow_display/` | TFT_eSPI on the ESP32-2432S028R: no PSRAM, reads rows back from the panel |
 | `examples/RowReader/` | Arduino sketch with your own frame buffer, any ESP32 |
 | `test/native/` | Device core unit tests and a simulated board, run on the computer |
+| `test/lvgl/` | The LVGL hooks against real LVGL 9, on the computer |
 
 Run the tests with `make -C test/native test` and `pytest host/tests`.
+`make -C test/lvgl LVGL=/path/to/lvgl test` checks the LVGL hooks against a
+real LVGL 9 build, including taps on rotated displays.
 
 ## Licence
 
