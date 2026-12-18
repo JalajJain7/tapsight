@@ -97,6 +97,8 @@ int main() {
   Core core;
   core.begin(&port, W, H, scratch, row);
   core.setShadow(shadow.data());
+  static uint32_t hashes[H];
+  core.setRowHashes(hashes);
   core.setTouchEnabled(true);
   core.setButtons(1);
   core.setMicros(nowUs);

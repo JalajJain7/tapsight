@@ -24,7 +24,7 @@ and the reader looks for the next `0xA5 0x54`. All numbers are little-endian.
 | Type | Name | Payload |
 |---|---|---|
 | `0x01` | HELLO | u8 host protocol version |
-| `0x02` | SHOT | u16 request id, u8 flags (bit 0: raw pixels instead of run-length) |
+| `0x02` | SHOT | u16 request id, u8 flags (bit 0: raw pixels instead of run-length; bit 1: only rows that changed), u16 base: the id of the last picture the host received whole |
 | `0x03` | TOUCH | u16 id, u8 kind (1 tap, 2 long press, 3 swipe), i16 x1, y1, x2, y2, u16 duration ms (0 = default: 80, 800, 250) |
 | `0x04` | PING | up to 64 bytes, echoed back |
 | `0x05` | BUTTON | u16 id, u8 button index, u16 duration ms (0 = 120) |
@@ -34,9 +34,9 @@ and the reader looks for the next `0xA5 0x54`. All numbers are little-endian.
 | Type | Name | Payload |
 |---|---|---|
 | `0x81` | INFO | u8 protocol, u16 width, u16 height, u8 pixel format (1 = RGB565), u8 caps (bit 0 screenshot, bit 1 touch, bit 2 buttons), u32 free heap, u32 free PSRAM, u8 length + firmware text, u8 length + board text, u8 button count, u16 frames per second × 10 (0 if the app doesn't report it) |
-| `0x82` | SHOT_BEGIN | u16 id, u16 width, u16 height, u8 encoding (0 raw, 1 run-length) |
+| `0x82` | SHOT_BEGIN | u16 id, u16 width, u16 height, u8 encoding (0 raw, 1 run-length), u8 changed-only (1: rows not sent are the same as in picture `base`) |
 | `0x83` | SHOT_ROWS | u16 id, u16 first row, u16 row count, encoded rows |
-| `0x84` | SHOT_END | u16 id, u32 capture time in µs, u32 picture bytes sent, u8 status |
+| `0x84` | SHOT_END | u16 id, u32 capture time in µs, u32 picture bytes sent, u8 status, u16 rows sent |
 | `0x85` | ACK | u16 id, u8 status |
 | `0x87` | PONG | the PING payload |
 
@@ -52,6 +52,15 @@ finger lift. A BUTTON holds the button down for the duration, then answers
 
 Fields may be added to the end of a payload in later versions; readers ignore
 what they don't know.
+
+## Changed rows only
+
+When the firmware gives tapsight 4 bytes per row of scratch (the Arduino glue
+does), the device keeps a hash of every row it last sent. A host that still
+holds that picture sets flag bit 1 and names it in `base`; the device then
+sends only rows whose hash changed and says so in SHOT_BEGIN. If `base` isn't
+the last picture the device sent whole, it sends every row. SHOT_ROWS packets
+then cover runs of changed rows, and SHOT_END says how many rows came.
 
 ## Pixels
 

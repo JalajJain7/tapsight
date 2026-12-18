@@ -52,6 +52,11 @@ enum Encoding : uint8_t {
   kRle565 = 1,  // run-length coded RGB565, each row stands alone
 };
 
+enum ShotFlags : uint8_t {
+  kShotRaw = 1 << 0,      // no run-length coding
+  kShotChanged = 1 << 1,  // only rows that changed since picture `base`
+};
+
 enum TouchKind : uint8_t {
   kTap = 1,
   kLongPress = 2,
@@ -114,6 +119,9 @@ class Core {
   void setRowReader(RowReader fn, void* ctx);
   void setShadow(uint16_t* buf);  // w * h pixels, or nullptr to stop
   void setSwapBytes(bool swap) { swap_ = swap; }
+  // Optional: h entries of scratch so later screenshots can skip unchanged
+  // rows (4 bytes a row). Without it every screenshot sends every row.
+  void setRowHashes(uint32_t* buf);
   // Copies a flushed rectangle (inclusive corners, rows packed at x2-x1+1
   // pixels) into the shadow copy. Parts outside the screen are clipped.
   void area(int x1, int y1, int x2, int y2, const uint16_t* px);
@@ -149,7 +157,8 @@ class Core {
   void handle(uint8_t type, const uint8_t* p, size_t n, uint32_t nowMs);
   void sendInfo();
   void sendAck(uint16_t id, uint8_t status);
-  void sendShot(uint16_t id, uint8_t flags);
+  void sendShot(uint16_t id, uint8_t flags, uint16_t base, bool hasBase);
+  static uint32_t rowHash(const uint16_t* px, int w);
   bool readRow(int y, uint16_t* out);
 
   Port* port_ = nullptr;
@@ -161,6 +170,9 @@ class Core {
   uint16_t* shadow_ = nullptr;
   bool shadowFilled_ = false;
   bool swap_ = false;
+  uint32_t* hashes_ = nullptr;
+  bool hashesValid_ = false;
+  uint16_t lastShotId_ = 0;
   bool touchOn_ = false;
   InfoFiller infoFn_ = nullptr;
   void* infoCtx_ = nullptr;

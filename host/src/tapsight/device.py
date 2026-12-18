@@ -32,6 +32,7 @@ class Frame:
     capture_ms: float  # time on the device, as it reports
     total_ms: float  # request to last byte, on this computer
     wire_bytes: int
+    rows_sent: int = -1  # rows that came over the wire; fewer when only changed rows were asked for
 
     def png(self) -> bytes:
         return encode_png(self.width, self.height, self.pixels)
@@ -90,6 +91,8 @@ class Device:
         self._pending: List[P.Packet] = []
         self._next_id = 1
         self.info: Optional[P.Info] = None
+        self._last: Optional[Frame] = None  # last whole picture, for changed-rows-only requests
+        self._last_id = 0
         if _serial is not None:
             self._ser = _serial
         else:
@@ -180,10 +183,14 @@ class Device:
         self._wait(lambda p: p.type == P.PONG and p.payload == data)
         return (time.monotonic() - t0) * 1000
 
-    def screenshot(self, raw: bool = False) -> Frame:
+    def screenshot(self, raw: bool = False, changed_only: bool = True) -> Frame:
+        """Takes a screenshot. With changed_only, the device sends just the
+        rows that changed since the last picture this connection received."""
         rid = self._id()
         t0 = time.monotonic()
-        self._send(P.SHOT, struct.pack("<HB", rid, 1 if raw else 0))
+        flags = (P.SHOT_RAW if raw else 0) | (P.SHOT_CHANGED if changed_only and self._last else 0)
+        self._send(P.SHOT, struct.pack("<HBH", rid, flags, self._last_id))
+        last, self._last = self._last, None  # forgotten until this one arrives whole
 
         def mine(p: P.Packet) -> bool:
             return p.type in (P.SHOT_BEGIN, P.SHOT_ROWS, P.SHOT_END, P.ACK) and struct.unpack_from("<H", p.payload)[0] == rid
@@ -194,7 +201,13 @@ class Device:
         if first.type != P.SHOT_BEGIN:
             raise TapsightError("screenshot: unexpected packet 0x%02x" % first.type)
         _, w, h, enc = struct.unpack_from("<HHHB", first.payload)
-        pixels = array("H", bytes(w * h * 2))
+        delta = len(first.payload) > 7 and first.payload[7] == 1
+        if delta:
+            if last is None or (last.width, last.height) != (w, h):
+                raise TapsightError("device sent only changed rows, but there is no earlier picture to add them to")
+            pixels = array("H", last.pixels)
+        else:
+            pixels = array("H", bytes(w * h * 2))
         seen = 0
         wire = 0
         while True:
@@ -209,12 +222,15 @@ class Device:
             elif p.type == P.SHOT_END:
                 _, cap_us, _total = struct.unpack_from("<HII", p.payload)
                 status = p.payload[10] if len(p.payload) > 10 else 0
+                sent = struct.unpack_from("<H", p.payload, 11)[0] if len(p.payload) >= 13 else h
                 if status:
                     raise TapsightError("screenshot failed: " + P.status_text(status))
                 break
-        if seen != h:
-            raise TapsightError("screenshot incomplete: %d of %d rows arrived" % (seen, h))
-        return Frame(w, h, pixels, cap_us / 1000.0, (time.monotonic() - t0) * 1000, wire)
+        if seen != sent or (not delta and seen != h):
+            raise TapsightError("screenshot incomplete: %d of %d rows arrived" % (seen, sent if delta else h))
+        frame = Frame(w, h, pixels, cap_us / 1000.0, (time.monotonic() - t0) * 1000, wire, seen)
+        self._last, self._last_id = frame, rid
+        return frame
 
     def wait_until_still(self, timeout: float = 5.0, settle: int = 2) -> Frame:
         """Takes screenshots until `settle` in a row are identical (animations

@@ -113,11 +113,18 @@ void Core::begin(Port* port, int w, int h, uint8_t* scratch, uint16_t* rowbuf) {
 void Core::setRowReader(RowReader fn, void* ctx) {
   reader_ = fn;
   readerCtx_ = ctx;
+  hashesValid_ = false;
+}
+
+void Core::setRowHashes(uint32_t* buf) {
+  hashes_ = buf;
+  hashesValid_ = false;
 }
 
 void Core::setShadow(uint16_t* buf) {
   shadow_ = buf;
   shadowFilled_ = false;
+  hashesValid_ = false;
 }
 
 void Core::area(int x1, int y1, int x2, int y2, const uint16_t* px) {
@@ -197,43 +204,69 @@ bool Core::readRow(int y, uint16_t* out) {
   return false;
 }
 
-void Core::sendShot(uint16_t id, uint8_t flags) {
+uint32_t Core::rowHash(const uint16_t* px, int w) {
+  // FNV-1a over the row's bytes
+  uint32_t h = 2166136261u;
+  const uint8_t* b = (const uint8_t*)px;
+  for (size_t i = 0; i < (size_t)w * 2; i++) {
+    h ^= b[i];
+    h *= 16777619u;
+  }
+  return h;
+}
+
+void Core::sendShot(uint16_t id, uint8_t flags, uint16_t base, bool hasBase) {
   if (!reader_ && !(shadow_ && shadowFilled_)) {
     sendAck(id, shadow_ ? kNoFrame : kUnsupported);
     return;
   }
   const uint32_t t0 = micros_ ? micros_() : 0;
-  const bool raw = flags & 1;
+  const bool raw = flags & kShotRaw;
+  // Only changed rows when the host still holds the picture we sent last.
+  const bool delta = (flags & kShotChanged) && hasBase && hashes_ && hashesValid_ && base == lastShotId_;
   const uint8_t enc = raw ? kRaw565 : kRle565;
   {
-    uint8_t p[7];
+    uint8_t p[8];
     put16(p, id);
     put16(p + 2, (uint16_t)w_);
     put16(p + 4, (uint16_t)h_);
     p[6] = enc;
+    p[7] = delta ? 1 : 0;
     sendPacket(kShotBegin, p, sizeof p);
   }
+  hashesValid_ = false;  // until this picture has gone out whole
   uint8_t* payload = scratch_ + kHeaderSize;
   const size_t rowMax = raw ? (size_t)w_ * 2 : rleRowMax(w_);
   size_t used = 6;
-  int y0 = 0, rows = 0;
+  int y0 = 0, rows = 0, sent = 0;
   uint32_t total = 0;
   bool ok = true;
+  auto flush = [&]() {
+    if (!rows) return;
+    put16(payload, id);
+    put16(payload + 2, (uint16_t)y0);
+    put16(payload + 4, (uint16_t)rows);
+    sendPacket(kShotRows, payload, used);
+    total += (uint32_t)(used - 6);
+    used = 6;
+    rows = 0;
+  };
   for (int y = 0; y < h_; y++) {
-    if (used + rowMax > kMaxPayload && rows) {
-      put16(payload, id);
-      put16(payload + 2, (uint16_t)y0);
-      put16(payload + 4, (uint16_t)rows);
-      sendPacket(kShotRows, payload, used);
-      total += used - 6;
-      used = 6;
-      rows = 0;
-    }
-    if (!rows) y0 = y;
     if (!readRow(y, row_)) {
       ok = false;
       break;
     }
+    if (hashes_) {
+      const uint32_t hv = rowHash(row_, w_);
+      const bool same = hashes_[y] == hv;
+      hashes_[y] = hv;
+      if (delta && same) {
+        flush();  // a run of rows ends here
+        continue;
+      }
+    }
+    if (used + rowMax > kMaxPayload) flush();
+    if (!rows) y0 = y;
     if (raw) {
       for (int x = 0; x < w_; x++) {
         uint16_t c = swap_ ? (uint16_t)((row_[x] << 8) | (row_[x] >> 8)) : row_[x];
@@ -244,19 +277,19 @@ void Core::sendShot(uint16_t id, uint8_t flags) {
       used += rleEncodeRow(row_, w_, payload + used, swap_);
     }
     rows++;
+    sent++;
   }
-  if (rows && ok) {
-    put16(payload, id);
-    put16(payload + 2, (uint16_t)y0);
-    put16(payload + 4, (uint16_t)rows);
-    sendPacket(kShotRows, payload, used);
-    total += used - 6;
+  if (ok) flush();
+  if (ok && hashes_) {
+    hashesValid_ = true;
+    lastShotId_ = id;
   }
-  uint8_t p[11];
+  uint8_t p[13];
   put16(p, id);
   put32(p + 2, micros_ ? micros_() - t0 : 0);
   put32(p + 6, total);
   p[10] = ok ? kOk : kNoFrame;
+  put16(p + 11, (uint16_t)sent);
   sendPacket(kShotEnd, p, sizeof p);
 }
 
@@ -273,7 +306,7 @@ void Core::handle(uint8_t type, const uint8_t* p, size_t n, uint32_t nowMs) {
         sendAck(n >= 2 ? get16(p) : 0, kBadRequest);
         break;
       }
-      sendShot(get16(p), p[2]);
+      sendShot(get16(p), p[2], n >= 5 ? get16(p + 3) : 0, n >= 5);
       break;
     case kTouch: {
       if (n < 13) {

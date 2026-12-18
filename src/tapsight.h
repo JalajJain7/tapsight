@@ -41,13 +41,16 @@ class TapsightClass : private tapsight::Port {
     names_[1] = firmware ? firmware : "";
     uint8_t* scratch = (uint8_t*)malloc(tapsight::kHeaderSize + tapsight::kMaxPayload + tapsight::kTrailerSize);
     uint16_t* row = (uint16_t*)malloc((size_t)width * 2);
+    uint32_t* hashes = (uint32_t*)malloc((size_t)height * 4);  // for changed-rows-only pictures
     if (!scratch || !row) {
       free(scratch);
       free(row);
+      free(hashes);
       return false;
     }
     io_ = &io;
     core_.begin(this, width, height, scratch, row);
+    core_.setRowHashes(hashes);  // fine if null: every picture is then sent whole
     core_.setMicros(nowMicros);
     core_.setInfoFiller(fillInfo, names_);
     io.println(F("[tapsight] " TAPSIGHT_VERSION " on: this serial port can read the screen and send taps. "

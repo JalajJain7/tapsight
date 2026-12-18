@@ -228,3 +228,22 @@ def test_pytest_plugin(sim_port, pytester):
     assert (pytester.path / "tests" / "screens" / ".diffs" / "home.diff.png").exists()
     res = pytester.runpytest()
     res.assert_outcomes(skipped=1)
+
+
+def test_changed_rows_only(sim_port):
+    with Device(sim_port) as d:
+        first = d.screenshot()
+        assert first.rows_sent == H
+        again = d.screenshot()
+        assert again.rows_sent == 0 and list(again.pixels) == expected()
+        d.tap(100, 120)
+        changed = d.screenshot()
+        assert changed.rows_sent == 60  # the button's rows
+        assert list(changed.pixels) == expected(taps=1)
+        assert changed.wire_bytes < first.wire_bytes / 3
+        whole = d.screenshot(changed_only=False)
+        assert whole.rows_sent == H and list(whole.pixels) == expected(taps=1)
+    # A new connection has no earlier picture, so it gets everything.
+    with Device(sim_port) as d:
+        f = d.screenshot()
+        assert f.rows_sent == H and list(f.pixels) == expected(taps=1)

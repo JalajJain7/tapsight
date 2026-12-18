@@ -354,7 +354,58 @@ static void testButtonsAndFps() {
   }
 }
 
+static void testChangedRows() {
+  const int W = 64, H = 50;
+  Rig r(W, H);
+  std::vector<uint32_t> hashes(H);
+  r.core.setShadow(r.shadow.data());
+  r.core.setRowHashes(hashes.data());
+  std::vector<uint16_t> screen((size_t)W * H);
+  for (size_t i = 0; i < screen.size(); i++) screen[i] = (uint16_t)(i * 7);
+  r.core.area(0, 0, W - 1, H - 1, screen.data());
+
+  auto shot = [&](uint16_t id, uint8_t flags, int base, std::vector<uint16_t>& img, int* sent, uint8_t* delta) {
+    r.port.bytes.clear();
+    std::vector<uint8_t> p = {(uint8_t)id, (uint8_t)(id >> 8), flags};
+    if (base >= 0) {
+      p.push_back((uint8_t)base);
+      p.push_back((uint8_t)(base >> 8));
+    }
+    r.send(kShot, p);
+    *sent = -1;
+    for (auto& k : parse(r.port.bytes)) {
+      if (k.type == kShotBegin) *delta = k.payload[7];
+      if (k.type == kShotRows) {
+        int y0 = g16(k.payload, 2), rows = g16(k.payload, 4);
+        size_t o = 6;
+        for (int y = y0; y < y0 + rows; y++) o += rleDecodeRow(&k.payload[o], k.payload.size() - o, &img[(size_t)y * W], W);
+      }
+      if (k.type == kShotEnd) *sent = g16(k.payload, 11);
+    }
+  };
+  std::vector<uint16_t> img(screen.size(), 0);
+  int sent;
+  uint8_t delta = 9;
+  shot(1, kShotChanged, 0, img, &sent, &delta);  // nothing to compare against yet
+  CHECK(delta == 0 && sent == H && img == screen);
+  shot(2, kShotChanged, 1, img, &sent, &delta);  // nothing changed
+  CHECK(delta == 1 && sent == 0 && img == screen);
+  for (int y = 10; y < 13; y++) screen[(size_t)y * W + 5] ^= 0xFFFF;  // three rows change
+  screen[(size_t)40 * W] ^= 1;
+  r.core.area(0, 0, W - 1, H - 1, screen.data());
+  shot(3, kShotChanged, 2, img, &sent, &delta);
+  CHECK(delta == 1 && sent == 4 && img == screen);
+  // The host lost picture 3 and asks relative to 2: everything is sent again.
+  std::vector<uint16_t> fresh(screen.size(), 0);
+  shot(4, kShotChanged, 2, fresh, &sent, &delta);
+  CHECK(delta == 0 && sent == H && fresh == screen);
+  // No flag: always whole.
+  shot(5, 0, 4, fresh, &sent, &delta);
+  CHECK(delta == 0 && sent == H);
+}
+
 int main() {
+  testChangedRows();
   testButtonsAndFps();
   testCrc();
   testRle();
