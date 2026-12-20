@@ -65,6 +65,7 @@ static Panel lcd;
 // ---- touch (CST816T) --------------------------------------------------------
 
 static constexpr uint8_t kTouchAddr = 0x15;
+static bool touchReadOnce(int* x, int* y, uint32_t* fails);
 
 static void touchBegin() {
   pinMode(13, OUTPUT);
@@ -81,10 +82,26 @@ static void touchBegin() {
 }
 
 static bool touchRead(int* x, int* y) {
+  // A touch chip that stops answering is polled once a second, not every
+  // read, so the log isn't flooded with I2C errors.
+  static uint32_t fails = 0, nextTry = 0;
+  if (fails >= 10 && (int32_t)(millis() - nextTry) < 0) return false;
+  if (!touchReadOnce(x, y, &fails)) {
+    if (fails == 10) Serial.println("demo: touch chip not answering, trying once a second");
+    nextTry = millis() + 1000;
+    return false;
+  }
+  return true;
+}
+
+static bool touchReadOnce(int* x, int* y, uint32_t* fails) {
   Wire.beginTransmission(kTouchAddr);
   Wire.write(0x02);
-  if (Wire.endTransmission(false) != 0) return false;
-  if (Wire.requestFrom(kTouchAddr, (uint8_t)5) != 5) return false;
+  if (Wire.endTransmission(false) != 0 || Wire.requestFrom(kTouchAddr, (uint8_t)5) != 5) {
+    (*fails)++;
+    return false;
+  }
+  *fails = 0;
   uint8_t d[5];
   for (int i = 0; i < 5; i++) d[i] = Wire.read();
   if ((d[0] & 0x0F) == 0) return false;
