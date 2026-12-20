@@ -87,8 +87,10 @@ claude mcp add tapsight -- tapsight mcp --port /dev/cu.usbmodem101
 ```
 
 The MCP server gives the agent `device_info`, `screenshot`, `tap`,
-`long_press`, `swipe`, `press_button`, `wait_until_still`, `save_golden` and
-`compare` (with a diff picture).
+`long_press`, `swipe`, `press_button`, `wait_until_still`, `save_golden`,
+`compare` (with a diff picture) and `disconnect`, which frees the port so the
+agent can flash; the next call reconnects. Leave out `--port` and it finds the
+board by itself, which helps because the port name can change after a flash.
 
 More from the command line:
 

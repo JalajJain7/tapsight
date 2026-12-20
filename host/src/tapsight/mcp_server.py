@@ -1,7 +1,7 @@
 """MCP server: gives a coding agent the screen.
 
 Tools: device_info, screenshot, tap, long_press, swipe, press_button,
-wait_until_still, save_golden and compare.
+wait_until_still, save_golden, compare and disconnect (before flashing).
 
     claude mcp add tapsight -- uvx "tapsight[mcp]" mcp --port /dev/cu.usbmodem101
 
@@ -96,6 +96,20 @@ def build_server(
         """Drags a finger from (x1, y1) to (x2, y2) over ms milliseconds."""
         run(lambda d: d.swipe(x1, y1, x2, y2, ms))
         return f"swiped ({x1}, {y1}) to ({x2}, {y2})"
+
+    @server.tool()
+    def disconnect() -> str:
+        """Closes the serial port. Call this before flashing the board (pio run -t
+        upload, idf.py flash), because the flasher needs the port to itself. The
+        next tapsight tool call opens it again, finding the port by itself."""
+        with lock:
+            if state["dev"] is not None:
+                try:
+                    state["dev"].close()
+                except Exception:
+                    pass
+                state["dev"] = None
+        return "port closed; flash now, then call screenshot or device_info to reconnect"
 
     @server.tool()
     def press_button(index: int = 0, ms: int = 0) -> str:
