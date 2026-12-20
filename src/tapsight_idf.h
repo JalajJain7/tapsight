@@ -67,7 +67,7 @@ class TapsightIdf : private tapsight::Port {
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 3, 0)
     usb_serial_jtag_vfs_use_driver();
 #endif
-    // Before ESP-IDF 5.3 the console can't move the console onto the driver: a log line printed
+    // Before ESP-IDF 5.3 the console can't use the driver: a log line printed
     // while a screenshot is going out can then land inside it, and the host
     // has to ask for that picture again.
     kind_ = Kind::Usb;
