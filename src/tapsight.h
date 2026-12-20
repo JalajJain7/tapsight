@@ -25,7 +25,7 @@
 
 #include "tapsight_core.h"
 
-#define TAPSIGHT_VERSION "0.1.0-dev"
+#define TAPSIGHT_VERSION "0.1.0"
 
 #ifdef TAPSIGHT_ENABLE
 

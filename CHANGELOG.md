@@ -6,6 +6,12 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-20
+
+First stable release. Tested on a real Waveshare ESP32-S3-Touch-LCD-1.69
+with LVGL 9 from macOS; the other examples build in CI and wait for board
+reports.
+
 ### Fixed
 
 - First board test passed on 20 Dec 2026: screenshots, taps and `tapsight view`
@@ -48,3 +54,7 @@ All notable changes to this project are listed here. The format follows
   Arduino sketch.
 - Tests: device core unit tests and a simulated board, so the host is tested
   end to end without hardware.
+
+[Unreleased]: https://github.com/JalajJain7/tapsight/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/JalajJain7/tapsight/compare/v0.1.0-alpha.1...v0.1.0
+[0.1.0-alpha.1]: https://github.com/JalajJain7/tapsight/commits/v0.1.0-alpha.1

@@ -1,6 +1,6 @@
 {
   "name": "tapsight",
-  "version": "0.1.0-dev",
+  "version": "0.1.0",
   "description": "Let a coding agent see and tap a real device screen over USB serial: screenshots, taps and swipes for LVGL, LovyanGFX and TFT_eSPI apps.",
   "keywords": "screenshot, touch, lvgl, testing, mcp, display",
   "repository": { "type": "git", "url": "https://github.com/JalajJain7/tapsight.git" },

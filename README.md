@@ -13,7 +13,7 @@ what the screen shows and play back taps, and a program on your laptop
 flash with. Claude Code, Codex or Cursor can then take a screenshot of the
 real device, tap a button, and look again.
 
-> Status: 0.1 alpha. Screenshots, taps and the browser view work on a real
+> Status: 0.1.0. Screenshots, taps and the browser view work on a real
 > Waveshare ESP32-S3-Touch-LCD-1.69 with LVGL 9. The other examples build in CI
 > and wait for a board report.
 
