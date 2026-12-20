@@ -8,6 +8,10 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- First board test passed on 20 Dec 2026: screenshots, taps and `tapsight view`
+  on the Waveshare ESP32-S3-Touch-LCD-1.69 with LVGL 9, from macOS.
+- LVGL demo drew nothing on the board: its draw buffer now has the 4-byte
+  alignment LVGL asks for.
 - First board test (Waveshare ESP32-S3-Touch-LCD-1.69 on macOS): opening the
   port restarted the board, so a screenshot asked for right away found no
   frame yet. The host now turns RTS off before DTR when it opens the port,

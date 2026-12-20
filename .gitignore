@@ -6,5 +6,5 @@ __pycache__/
 .pytest_cache/
 dist/
 *.png
-!docs/*.png
+!docs/**/*.png
 test/lvgl/lvgl/

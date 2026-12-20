@@ -13,9 +13,16 @@ what the screen shows and play back taps, and a program on your laptop
 flash with. Claude Code, Codex or Cursor can then take a screenshot of the
 real device, tap a button, and look again.
 
-> Status: 0.1 in progress. Screenshots, taps, swipes and long presses work
-> end to end against the simulator in `test/native`; the Waveshare example has
-> not been run on hardware yet.
+> Status: 0.1 alpha. Screenshots, taps and the browser view work on a real
+> Waveshare ESP32-S3-Touch-LCD-1.69 with LVGL 9. The other examples build in CI
+> and wait for a board report.
+
+| On the board, untouched | After taps from the laptop |
+|---|---|
+| ![tapsight demo screenshot](docs/images/waveshare-lvgl-demo.png) | ![after taps](docs/images/waveshare-lvgl-demo-after-taps.png) |
+
+Both pictures were taken with `tapsight shot` from the real device over USB;
+the taps came from `tapsight tap` and `tapsight view`.
 
 ## Why
 
@@ -127,7 +134,7 @@ Screenshots show whatever is on screen, including private data.
 
 | Board | Display library | Capture | Status |
 |---|---|---|---|
-| Waveshare ESP32-S3-Touch-LCD-1.69 | LVGL 9 | copy in PSRAM | example builds in CI, hardware test pending |
+| Waveshare ESP32-S3-Touch-LCD-1.69 | LVGL 9 | copy in PSRAM | **tested on the board**: screenshots, taps, browser view (macOS, Dec 2026) |
 | Waveshare ESP32-S3-Touch-LCD-1.69 | LovyanGFX sprite | rows from the sprite | example builds in CI, hardware test pending |
 | ESP32-2432S028R ("Cheap Yellow Display") | TFT_eSPI | rows read back from the ILI9341 | example builds in CI, hardware test pending |
 | Any ESP32 | your own buffer | rows from your buffer | builds in CI |
