@@ -24,6 +24,10 @@ class TapsightError(Exception):
     pass
 
 
+class _NoFrameYet(Exception):
+    pass
+
+
 @dataclass
 class Frame:
     width: int
@@ -100,12 +104,21 @@ class Device:
             s.port = self.port
             s.baudrate = baud
             s.timeout = 0.02
-            # Leave DTR and RTS low: toggling them is how esptool resets an
-            # ESP32, so asserting them on open can restart the board.
-            s.dtr = False
-            s.rts = False
+            # ESP32 boards reset when RTS is on while DTR is off (that's how
+            # esptool restarts them). Opening a port turns both on, so match
+            # that, then turn RTS off before DTR: the reset combination never
+            # appears. Some USB chips restart the board on open anyway, which
+            # is why requests below retry while it boots.
+            s.dtr = True
+            s.rts = True
             s.open()
+            try:
+                s.rts = False
+                s.dtr = False
+            except OSError:  # no modem lines (pseudo-terminals, some adapters)
+                pass
             self._ser = s
+        self._opened = time.monotonic()
 
     # -- plumbing -------------------------------------------------------------
 
@@ -171,9 +184,27 @@ class Device:
 
     # -- requests -------------------------------------------------------------
 
+    BOOT_GRACE = 5.0  # seconds after opening the port in which the board may still be starting
+
+    def _booting(self) -> bool:
+        return time.monotonic() - self._opened < self.BOOT_GRACE
+
+    def _ready(self) -> None:
+        """Right after the port opens, wait until the firmware answers."""
+        if self.info is None and self._booting():
+            self.hello()
+
     def hello(self) -> P.Info:
-        self._send(P.HELLO, bytes([P.PROTOCOL_VERSION]))
-        p = self._wait(lambda p: p.type == P.INFO)
+        # Ask again every second: a request sent while the board restarts is lost.
+        deadline = time.monotonic() + self.timeout
+        while True:
+            self._send(P.HELLO, bytes([P.PROTOCOL_VERSION]))
+            try:
+                p = self._wait(lambda p: p.type == P.INFO, timeout=min(1.0, max(0.05, deadline - time.monotonic())))
+                break
+            except TapsightError:
+                if time.monotonic() >= deadline:
+                    raise
         self.info = P.Info.parse(p.payload)
         return self.info
 
@@ -186,6 +217,16 @@ class Device:
     def screenshot(self, raw: bool = False, changed_only: bool = True) -> Frame:
         """Takes a screenshot. With changed_only, the device sends just the
         rows that changed since the last picture this connection received."""
+        self._ready()
+        while True:
+            try:
+                return self._screenshot(raw, changed_only)
+            except _NoFrameYet:
+                if not self._booting():
+                    raise TapsightError("screenshot failed: " + P.status_text(4))
+                time.sleep(0.25)  # the app hasn't drawn its first frame yet
+
+    def _screenshot(self, raw: bool, changed_only: bool) -> Frame:
         rid = self._id()
         t0 = time.monotonic()
         flags = (P.SHOT_RAW if raw else 0) | (P.SHOT_CHANGED if changed_only and self._last else 0)
@@ -197,6 +238,9 @@ class Device:
 
         first = self._wait(mine)
         if first.type == P.ACK:
+            if first.payload[2] == 4:
+                self._last = last
+                raise _NoFrameYet()
             raise TapsightError("screenshot failed: " + P.status_text(first.payload[2]))
         if first.type != P.SHOT_BEGIN:
             raise TapsightError("screenshot: unexpected packet 0x%02x" % first.type)
@@ -248,6 +292,7 @@ class Device:
 
     def press_button(self, index: int, duration_ms: int = 0) -> None:
         """Presses one of the board's physical buttons, if the firmware exposes it."""
+        self._ready()
         rid = self._id()
         self._send(P.BUTTON, struct.pack("<HBH", rid, index, duration_ms))
         wait = self.timeout + duration_ms / 1000.0 + 2.5
@@ -256,6 +301,7 @@ class Device:
             raise TapsightError("button press failed: " + P.status_text(p.payload[2]))
 
     def _touch(self, kind: int, x1: int, y1: int, x2: int = 0, y2: int = 0, duration_ms: int = 0) -> None:
+        self._ready()
         rid = self._id()
         self._send(P.TOUCH, P.touch_payload(rid, kind, x1, y1, x2, y2, duration_ms))
         wait = self.timeout + duration_ms / 1000.0 + 2.5

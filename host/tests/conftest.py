@@ -18,9 +18,25 @@ def sim_binary():
     return NATIVE / "build" / "tapsight-sim"
 
 
+def _start(sim_binary, env=None):
+    return subprocess.Popen([str(sim_binary)], stdout=subprocess.PIPE, text=True, env={**os.environ, **(env or {})})
+
+
+@pytest.fixture
+def booting_sim_port(sim_binary):
+    """A simulated board that has just restarted: deaf for 0.8 s, first frame at 1.6 s."""
+    proc = _start(sim_binary, {"TAPSIGHT_SIM_BOOT_MS": "800"})
+    try:
+        port = proc.stdout.readline().strip()
+        yield port
+    finally:
+        proc.kill()
+        proc.wait()
+
+
 @pytest.fixture
 def sim_port(sim_binary):
-    proc = subprocess.Popen([str(sim_binary)], stdout=subprocess.PIPE, text=True)
+    proc = _start(sim_binary)
     try:
         port = proc.stdout.readline().strip()
         assert port.startswith("/dev/"), port

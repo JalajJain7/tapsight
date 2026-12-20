@@ -247,3 +247,12 @@ def test_changed_rows_only(sim_port):
     with Device(sim_port) as d:
         f = d.screenshot()
         assert f.rows_sent == H and list(f.pixels) == expected(taps=1)
+
+
+def test_board_that_just_restarted(booting_sim_port):
+    # Opening the port restarts some boards: requests must wait for it.
+    with Device(booting_sim_port) as d:
+        f = d.screenshot()
+        assert list(f.pixels) == expected()
+        d.tap(100, 120)
+        assert d.screenshot().pixel(100, 120) == GREEN

@@ -110,12 +110,24 @@ int main() {
       },
       nullptr);
 
+  // TAPSIGHT_SIM_BOOT_MS: act like a board that just restarted: bytes sent
+  // in the first N ms are lost, and the first frame comes at 2N ms.
+  const char* bootEnv = getenv("TAPSIGHT_SIM_BOOT_MS");
+  const uint32_t bootMs = bootEnv ? (uint32_t)atoi(bootEnv) : 0;
+  const uint32_t t0 = nowMs();
   bool dirty = true, was = false, keyWas = false;
   int startX = 0, startY = 0, lastX = 0;
   uint32_t pressMs = 0, lastRead = 0, lastLog = 0, logs = 0;
   for (;;) {
     const uint32_t now = nowMs();
-    if (dirty) {
+    if (now - t0 < bootMs) {
+      uint8_t junk[256];
+      while (read(gFd, junk, sizeof junk) > 0) {
+      }
+      usleep(2000);
+      continue;
+    }
+    if (dirty && now - t0 >= 2 * bootMs) {
       draw(fb);
       for (int y = 0; y < H; y += 40) core.area(0, y, W - 1, y + 39, &fb[(size_t)y * W]);
       dirty = false;
