@@ -159,7 +159,7 @@ Screenshots show whatever is on screen, including private data.
 | Waveshare ESP32-S3-Touch-LCD-1.69 | LovyanGFX sprite | rows from the sprite | example builds in CI, hardware test pending |
 | ESP32-2432S028R ("Cheap Yellow Display") | TFT_eSPI | rows read back from the ILI9341 | example builds in CI, hardware test pending |
 | Any ESP32 | your own buffer | rows from your buffer | builds in CI |
-| ESP32, ESP32-S3 with ESP-IDF 5.1 and 5.3 | your own buffer or LVGL 9 | rows from your buffer, or a copy | builds in CI, hardware test pending |
+| ESP32, ESP32-S3 with ESP-IDF 5.1 to 5.3 | your own buffer or LVGL 9 | rows from your buffer, or a copy | builds in CI, hardware test pending |
 
 Your board isn't here? It most likely works already: tapsight only needs the
 pixels you draw and a serial port. Please open an issue with what you tried.

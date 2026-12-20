@@ -12,7 +12,7 @@ All notable changes to this project are listed here. The format follows
   off by default) and `idf_component.yml` at the root, and `tapsight_idf.h` with
   the same calls as the Arduino glue over USB Serial/JTAG or a UART.
   `tapsight_lvgl.h` works with either. Example in `examples/esp-idf/row_reader`,
-  built in CI with ESP-IDF 5.1 and 5.3 for the ESP32 and ESP32-S3, plus a release
+  built in CI with ESP-IDF 5.1, 5.2 and 5.3 for the ESP32 and ESP32-S3, plus a release
   build checked to hold no tapsight.
 - Demo GIF at the top of the README, from a real run on the board.
 

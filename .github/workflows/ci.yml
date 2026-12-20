@@ -79,6 +79,7 @@ jobs:
         include:
           - { idf: v5.3, target: esp32s3, release: false }
           - { idf: v5.1, target: esp32s3, release: false }
+          - { idf: v5.2, target: esp32s3, release: false }
           - { idf: v5.3, target: esp32, release: false }
           - { idf: v5.3, target: esp32s3, release: true }
     steps:
