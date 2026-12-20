@@ -140,6 +140,7 @@ void Core::area(int x1, int y1, int x2, int y2, const uint16_t* px) {
     memcpy(shadow_ + (size_t)y * w_ + cx1, src, bytes);
   }
   shadowFilled_ = true;
+  areas_++;
 }
 
 void Core::sendPacket(uint8_t type, const uint8_t* payload, size_t n) {
@@ -169,7 +170,7 @@ void Core::sendInfo() {
   size_t fl = strlen(fw), bl = strlen(board);
   if (fl > 64) fl = 64;
   if (bl > 64) bl = 64;
-  uint8_t p[16 + 2 + 64 + 64 + 3];
+  uint8_t p[16 + 2 + 64 + 64 + 7];
   size_t o = 0;
   p[o++] = kProtocolVersion;
   put16(p + o, (uint16_t)w_);
@@ -192,6 +193,8 @@ void Core::sendInfo() {
   p[o++] = buttons_;
   put16(p + o, fpsX10_);
   o += 2;
+  put32(p + o, areas_);
+  o += 4;
   sendPacket(kInfo, p, o);
 }
 

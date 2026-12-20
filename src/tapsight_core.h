@@ -207,6 +207,7 @@ class Core {
     uint32_t startMs = 0;
   } btn_;
 
+  uint32_t areas_ = 0;  // area() calls that reached the copy, for diagnosis
   uint32_t frames_ = 0, fpsStart_ = 0;
   uint16_t fpsX10_ = 0;
 };

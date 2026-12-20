@@ -350,7 +350,7 @@ static void testButtonsAndFps() {
   if (ps.size() == 1) {
     auto& p = ps[0].payload;
     CHECK(p[6] & kCapButtons);
-    CHECK(p[p.size() - 3] == 2 && g16(p, p.size() - 2) == 250);
+    CHECK(p[p.size() - 7] == 2 && g16(p, p.size() - 6) == 250);
   }
 }
 

@@ -106,7 +106,10 @@ static void touchReadCb(lv_indev_t*, lv_indev_data_t* data) {
 
 // ---- LVGL glue ----------------------------------------------------------------
 
+static uint32_t flushes = 0;
+
 static void flushCb(lv_display_t* disp, const lv_area_t* a, uint8_t* px) {
+  if (flushes++ == 0) Serial.printf("demo: first flush %d,%d to %d,%d\n", (int)a->x1, (int)a->y1, (int)a->x2, (int)a->y2);
   tapsight_lvgl_flush(disp, a, px);  // copy for screenshots, before the panel gets it
   const int w = a->x2 - a->x1 + 1, h = a->y2 - a->y1 + 1;
   lcd.pushImage(a->x1, a->y1, w, h, (const lgfx::rgb565_t*)px);
@@ -170,7 +173,7 @@ void setup() {
   lv_init();
   lv_tick_set_cb(tickCb);
   lv_display_t* disp = lv_display_create(kW, kH);
-  static uint16_t buf[kW * 40];
+  static uint16_t buf[kW * 40] __attribute__((aligned(4)));  // LVGL wants 4-byte alignment
   lv_display_set_buffers(disp, buf, nullptr, sizeof buf, LV_DISPLAY_RENDER_MODE_PARTIAL);
   lv_display_set_flush_cb(disp, flushCb);
 
@@ -202,6 +205,11 @@ static void checkBootKey() {
 }
 
 void loop() {
+  static uint32_t lastLog = 0;
+  if (millis() - lastLog > 5000) {
+    lastLog = millis();
+    Serial.printf("demo: alive, %u flushes\n", (unsigned)flushes);
+  }
   lv_timer_handler();
   Tapsight.poll();
   checkBootKey();

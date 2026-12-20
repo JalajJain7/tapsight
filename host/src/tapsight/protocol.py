@@ -49,7 +49,7 @@ STATUS = {
     1: "busy",
     2: "not supported by this firmware",
     3: "bad request",
-    4: "no frame drawn yet",
+    4: "no frame drawn yet (the firmware hasn't passed any drawn area to Tapsight.area(): is the flush hook in place?)",
     5: "the app never read the injected touch",
 }
 
@@ -214,6 +214,7 @@ class Info:
     board: str
     buttons: int = 0
     fps: float = 0.0  # frames per second the app reports, 0 if it doesn't
+    areas: int = -1  # drawn rectangles the device has copied so far (-1: older firmware)
 
     @property
     def can_shoot(self) -> bool:
@@ -228,11 +229,13 @@ class Info:
         proto, w, h, fmt, caps, heap, psram = struct.unpack_from("<BHHBBII", p, 0)
         fw, off = _str(p, 15)
         board, off = _str(p, off)
-        buttons, fps = 0, 0.0
+        buttons, fps, areas = 0, 0.0, -1
         if len(p) >= off + 3:
             buttons = p[off]
             fps = struct.unpack_from("<H", p, off + 1)[0] / 10.0
-        return cls(proto, w, h, fmt, caps, heap, psram, fw, board, buttons, fps)
+        if len(p) >= off + 7:
+            areas = struct.unpack_from("<I", p, off + 3)[0]
+        return cls(proto, w, h, fmt, caps, heap, psram, fw, board, buttons, fps, areas)
 
 
 def touch_payload(req_id: int, kind: int, x1: int, y1: int, x2: int = 0, y2: int = 0, duration_ms: int = 0) -> bytes:

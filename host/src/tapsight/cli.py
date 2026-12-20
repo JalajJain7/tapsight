@@ -37,6 +37,8 @@ def cmd_info(args: argparse.Namespace) -> int:
         print("buttons:   %d" % i.buttons)
         if i.fps:
             print("frames:    %.1f per second" % i.fps)
+        if i.areas >= 0:
+            print("drawn:     %d areas copied so far" % i.areas)
         print("free heap: %d bytes, PSRAM %d bytes" % (i.free_heap, i.free_psram))
         print("round trip %.1f ms" % d.ping())
     return 0
