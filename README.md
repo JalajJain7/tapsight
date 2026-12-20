@@ -5,7 +5,11 @@
 
 Let your coding agent see and tap a real ESP32 screen.
 
-<!-- demo GIF goes here: agent takes a screenshot, fixes a cut-off button, flashes, taps it, test passes -->
+![Claude Code uses tapsight to find a cut-off button on a real ESP32 screen, fix it, flash the board and tap it](docs/images/demo.gif)
+
+*Real run on a Waveshare ESP32-S3-Touch-LCD-1.69, played at 2x. The agent sees
+the button running off the screen, fixes the line, flashes, then taps it:
+"Tapped 0" becomes "Tapped 1".*
 
 tapsight is two small parts: a C++ component in your firmware that can copy
 what the screen shows and play back taps, and a program on your laptop
