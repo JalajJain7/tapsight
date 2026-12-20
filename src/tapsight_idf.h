@@ -40,8 +40,6 @@
 #include "driver/usb_serial_jtag.h"
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 3, 0)
 #include "driver/usb_serial_jtag_vfs.h"
-#elif ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 2, 0)
-#include "esp_vfs_usb_serial_jtag.h"
 #endif
 #endif
 
@@ -68,10 +66,8 @@ class TapsightIdf : private tapsight::Port {
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) return false;  // INVALID_STATE: already installed
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 3, 0)
     usb_serial_jtag_vfs_use_driver();
-#elif ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 2, 0)
-    esp_vfs_usb_serial_jtag_use_driver();
 #endif
-    // ESP-IDF 5.1 can't move the console onto the driver: a log line printed
+    // Before ESP-IDF 5.3 the console can't move the console onto the driver: a log line printed
     // while a screenshot is going out can then land inside it, and the host
     // has to ask for that picture again.
     kind_ = Kind::Usb;
