@@ -1,0 +1,22 @@
+version: "0.1.0"
+description: "Let a coding agent see and tap a real device screen over USB serial: screenshots, taps and swipes for LVGL and other display code."
+url: "https://github.com/JalajJain7/tapsight"
+repository: "https://github.com/JalajJain7/tapsight.git"
+issues: "https://github.com/JalajJain7/tapsight/issues"
+license: "MIT"
+tags:
+  - screenshot
+  - touch
+  - lvgl
+  - testing
+  - mcp
+dependencies:
+  idf: ">=5.1"
+files:
+  exclude:
+    - "host/**/*"
+    - "test/**/*"
+    - "docs/**/*"
+    - "examples/platformio/**/*"
+    - "examples/RowReader/**/*"
+    - ".github/**/*"

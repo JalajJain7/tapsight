@@ -48,6 +48,21 @@ build_flags = -D TAPSIGHT_ENABLE
 Arduino IDE: install the library from a ZIP of this repo, then put
 `#define TAPSIGHT_ENABLE` above `#include <tapsight.h>` in your sketch.
 
+ESP-IDF (5.1 or newer, no Arduino): add it to `main/idf_component.yml`, turn it
+on in `sdkconfig.defaults`, and use `tapsight_idf.h`, which has the same calls
+with `Tapsight.beginUsb(240, 280, ...)` (or `beginUart`) in place of `begin`.
+See [examples/esp-idf/row_reader](examples/esp-idf/row_reader).
+
+```yaml
+dependencies:
+  tapsight:
+    git: https://github.com/JalajJain7/tapsight.git
+```
+
+```ini
+CONFIG_TAPSIGHT_ENABLE=y
+```
+
 **2. Two hooks for LVGL 9:**
 
 ```cpp
@@ -144,6 +159,7 @@ Screenshots show whatever is on screen, including private data.
 | Waveshare ESP32-S3-Touch-LCD-1.69 | LovyanGFX sprite | rows from the sprite | example builds in CI, hardware test pending |
 | ESP32-2432S028R ("Cheap Yellow Display") | TFT_eSPI | rows read back from the ILI9341 | example builds in CI, hardware test pending |
 | Any ESP32 | your own buffer | rows from your buffer | builds in CI |
+| ESP32, ESP32-S3 with ESP-IDF 5.1 and 5.3 | your own buffer or LVGL 9 | rows from your buffer, or a copy | builds in CI, hardware test pending |
 
 Your board isn't here? It most likely works already: tapsight only needs the
 pixels you draw and a serial port. Please open an issue with what you tried.
@@ -162,12 +178,13 @@ pixels you draw and a serial port. Please open an issue with what you tried.
 
 | Path | What |
 |---|---|
-| `src/` | Device component (Arduino / PlatformIO library) |
+| `src/` | Device component (Arduino / PlatformIO library, and an ESP-IDF component through `CMakeLists.txt` and `Kconfig`) |
 | `host/` | Python command line and MCP server |
 | `examples/platformio/waveshare_s3_169_lvgl/` | LVGL 9 demo for the Waveshare ESP32-S3-Touch-LCD-1.69 |
 | `examples/platformio/waveshare_s3_169_sprite/` | LovyanGFX sprite drawing app, same board, no LVGL |
 | `examples/platformio/cheap_yellow_display/` | TFT_eSPI on the ESP32-2432S028R: no PSRAM, reads rows back from the panel |
 | `examples/RowReader/` | Arduino sketch with your own frame buffer, any ESP32 |
+| `examples/esp-idf/row_reader/` | The same in a plain ESP-IDF app, over USB Serial/JTAG or a UART |
 | `test/native/` | Device core unit tests and a simulated board, run on the computer |
 | `test/lvgl/` | The LVGL hooks against real LVGL 9, on the computer |
 

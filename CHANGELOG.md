@@ -6,6 +6,16 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- ESP-IDF component (issue #6): `CMakeLists.txt`, `Kconfig` (`CONFIG_TAPSIGHT_ENABLE`,
+  off by default) and `idf_component.yml` at the root, and `tapsight_idf.h` with
+  the same calls as the Arduino glue over USB Serial/JTAG or a UART.
+  `tapsight_lvgl.h` works with either. Example in `examples/esp-idf/row_reader`,
+  built in CI with ESP-IDF 5.1 and 5.3 for the ESP32 and ESP32-S3, plus a release
+  build checked to hold no tapsight.
+- Demo GIF at the top of the README, from a real run on the board.
+
 ## [0.1.0] - 2026-12-20
 
 First stable release. Tested on a real Waveshare ESP32-S3-Touch-LCD-1.69

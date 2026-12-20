@@ -70,6 +70,33 @@ jobs:
           ELF=${{ matrix.dir }}/.pio/build/release/firmware.elf
           if strings "$ELF" | grep -q '\[tapsight\]'; then echo "tapsight found in the release build"; exit 1; fi
 
+  esp-idf:
+    name: ESP-IDF ${{ matrix.idf }} ${{ matrix.target }}${{ matrix.release && ', release build' || '' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { idf: v5.3, target: esp32s3, release: false }
+          - { idf: v5.1, target: esp32s3, release: false }
+          - { idf: v5.3, target: esp32, release: false }
+          - { idf: v5.3, target: esp32s3, release: true }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: ${{ matrix.idf }}
+          target: ${{ matrix.target }}
+          path: examples/esp-idf/row_reader
+          command: ${{ matrix.release && 'idf.py -D SDKCONFIG_DEFAULTS=sdkconfig.release build' || 'idf.py build' }}
+      - name: tapsight is in the normal build and not in the release build
+        run: |
+          ELF=examples/esp-idf/row_reader/build/tapsight_row_reader.elf
+          if strings "$ELF" | grep -q '\[tapsight\]'; then FOUND=yes; else FOUND=no; fi
+          echo "tapsight in the build: $FOUND"
+          if [ "${{ matrix.release }}" = "true" ] && [ "$FOUND" = "yes" ]; then exit 1; fi
+          if [ "${{ matrix.release }}" = "false" ] && [ "$FOUND" = "no" ]; then exit 1; fi
+
   arduino-sketch:
     name: Build the RowReader sketch
     runs-on: ubuntu-latest

@@ -8,3 +8,8 @@ dist/
 *.png
 !docs/**/*.png
 test/lvgl/lvgl/
+examples/esp-idf/*/build/
+examples/esp-idf/*/sdkconfig
+examples/esp-idf/*/sdkconfig.old
+examples/esp-idf/*/managed_components/
+examples/esp-idf/*/dependencies.lock

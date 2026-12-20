@@ -20,7 +20,11 @@
 
 #include <lvgl.h>
 
+#if defined(ARDUINO)
 #include "tapsight.h"
+#else
+#include "tapsight_idf.h"  // ESP-IDF without Arduino
+#endif
 
 #if LVGL_VERSION_MAJOR < 9
 #error "tapsight_lvgl.h needs LVGL 9"

@@ -1,0 +1,10 @@
+menu "tapsight"
+
+    config TAPSIGHT_ENABLE
+        bool "Let the laptop read the screen and send taps over USB serial"
+        default n
+        help
+            Turns tapsight on. Anyone with this port can then take screenshots
+            and send taps, so leave it off in builds you ship.
+
+endmenu
