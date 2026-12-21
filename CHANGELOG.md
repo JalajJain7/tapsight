@@ -6,6 +6,10 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Record GIF and MP4 files with FFmpeg. If it is missing, save an animated PNG instead.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added

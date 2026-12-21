@@ -126,6 +126,11 @@ tapsight record demo.png -s 10    # 10 seconds of the screen as an animated PNG
 tapsight doctor                   # can't connect? this says what to change
 ```
 
+Use `tapsight record demo.gif` or `tapsight record demo.mp4` for sharing with
+apps that don't play animated PNGs. Both formats need FFmpeg on your PATH
+(with the `libx264` encoder for MP4). If FFmpeg isn't installed, tapsight
+reports the fallback and saves `demo.png` instead.
+
 ## Picture tests
 
 Installing the host adds a pytest plugin:
