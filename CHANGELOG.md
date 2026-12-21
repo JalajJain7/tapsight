@@ -12,6 +12,8 @@ All notable changes to this project are listed here. The format follows
 
 - `tapsight record demo.png`: records the screen as an animated PNG, which
   browsers and GitHub play. Later frames carry only the part that changed.
+- MCP tool `device_log`: the firmware's recent log lines, crash reports and
+  boot messages included, so the agent can see why a flash went wrong.
 - `tapsight doctor`: checks the cable, the port, the firmware and the picture
   source, and says what to change when something is missing.
 - Other pixel formats (issue #7): `tapsight_pixels.h` has row readers for

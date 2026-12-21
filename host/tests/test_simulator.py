@@ -204,6 +204,8 @@ def test_mcp_golden_tools(sim_port, tmp_path):
         assert "button 0" in t[0]
         t, _ = texts(await server.call_tool("compare", {"name": "home"}))
         assert t[0].startswith("MATCH")
+        t, _ = texts(await server.call_tool("device_log", {"lines": 5}))
+        assert "[app] tick" in t[0] and len(t[0].splitlines()) <= 5
         t, _ = texts(await server.call_tool("disconnect", {}))
         assert "port closed" in t[0]
         t, _ = texts(await server.call_tool("device_info", {}))  # reconnects

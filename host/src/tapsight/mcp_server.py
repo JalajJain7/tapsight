@@ -1,9 +1,10 @@
 """MCP server: gives a coding agent the screen.
 
 Tools: device_info, screenshot, tap, long_press, swipe, press_button,
-wait_until_still, save_golden, compare and disconnect (before flashing).
+wait_until_still, save_golden, compare, device_log and disconnect (before
+flashing).
 
-    claude mcp add tapsight -- uvx "tapsight[mcp]" mcp --port /dev/cu.usbmodem101
+    claude mcp add tapsight -- uvx --from "tapsight[mcp]" tapsight mcp
 
 The serial port stays open for the whole session, because opening it can
 restart some boards.
@@ -12,6 +13,8 @@ restart some boards.
 from __future__ import annotations
 
 import threading
+import time
+from collections import deque
 from typing import Optional
 
 try:  # MCP Python SDK 2.x
@@ -36,10 +39,18 @@ def build_server(
     server = FastMCP("tapsight")
     lock = threading.Lock()
     state = {"dev": device}
+    log: deque = deque(maxlen=400)  # the firmware's own log lines, newest last
+    started = time.monotonic()
+
+    def keep(line: str) -> None:
+        log.append("%7.1f s  %s" % (time.monotonic() - started, line))
+
+    if device is not None and device.on_log is None:
+        device.on_log = keep
 
     def dev() -> Device:
         if state["dev"] is None:
-            state["dev"] = Device(port, baud=baud, timeout=timeout)
+            state["dev"] = Device(port, baud=baud, timeout=timeout, on_log=keep)
         return state["dev"]
 
     def run(fn):
@@ -96,6 +107,19 @@ def build_server(
         """Drags a finger from (x1, y1) to (x2, y2) over ms milliseconds."""
         run(lambda d: d.swipe(x1, y1, x2, y2, ms))
         return f"swiped ({x1}, {y1}) to ({x2}, {y2})"
+
+    @server.tool()
+    def device_log(lines: int = 50) -> str:
+        """The firmware's own recent log lines (Serial prints, ESP_LOG output,
+        crash reports and boot messages), newest last, with seconds since the
+        server started. Useful after flashing, or when the screen looks wrong."""
+
+        def f(d: Device) -> str:
+            d.drain_logs(0.3)
+            got = list(log)[-max(1, min(lines, 400)) :]
+            return "\n".join(got) if got else "no log lines from the firmware yet"
+
+        return run(f)
 
     @server.tool()
     def disconnect() -> str:

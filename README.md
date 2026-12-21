@@ -110,7 +110,8 @@ Or without installing anything first: `claude mcp add tapsight -- uvx --from "ta
 
 The MCP server gives the agent `device_info`, `screenshot`, `tap`,
 `long_press`, `swipe`, `press_button`, `wait_until_still`, `save_golden`,
-`compare` (with a diff picture) and `disconnect`, which frees the port so the
+`compare` (with a diff picture), `device_log` (the firmware's own log lines,
+crash reports included) and `disconnect`, which frees the port so the
 agent can flash; the next call reconnects. Leave out `--port` and it finds the
 board by itself, which helps because the port name can change after a flash.
 
