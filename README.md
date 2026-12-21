@@ -185,6 +185,13 @@ pixels you draw and a serial port. Please open an issue with what you tried.
 - Apps that draw straight to the panel with no buffer need to pass each
   rectangle to `Tapsight.area()`.
 
+## Roadmap
+
+0.3 lets the agent find and tap things by their label, type text and run
+whole UI flows; 0.4 adds more boards; 0.5 adds Wi-Fi. See
+[ROADMAP.md](ROADMAP.md), and pick an issue marked **good first issue** to
+start.
+
 ## Repository
 
 | Path | What |
