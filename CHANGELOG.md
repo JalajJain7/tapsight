@@ -6,8 +6,18 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
 ### Added
 
+- `tapsight record demo.png`: records the screen as an animated PNG, which
+  browsers and GitHub play. Later frames carry only the part that changed.
+- `tapsight doctor`: checks the cable, the port, the firmware and the picture
+  source, and says what to change when something is missing.
+- Other pixel formats (issue #7): `tapsight_pixels.h` has row readers for
+  24-bit, 32-bit, 8-bit grey and 1-bit buffers, including the SSD1306 page
+  layout, converted to RGB565 as rows are sent. `tapsight_lvgl.h` works with
+  `LV_COLOR_DEPTH` 16, 24 and 32. New `MonoBuffer` sketch.
 - ESP-IDF component (issue #6): `CMakeLists.txt`, `Kconfig` (`CONFIG_TAPSIGHT_ENABLE`,
   off by default) and `idf_component.yml` at the root, and `tapsight_idf.h` with
   the same calls as the Arduino glue over USB Serial/JTAG or a UART.
@@ -15,7 +25,8 @@ All notable changes to this project are listed here. The format follows
   built in CI with ESP-IDF 5.1, 5.2 and 5.3 for the ESP32 and ESP32-S3, plus a release
   build checked to hold no tapsight.
 - Demo GIF at the top of the README, from a real run on the board.
-- The host package is on PyPI: `pip install "tapsight[mcp]"` (0.1.0, published Dec 21).
+- The host package is on PyPI: `pip install "tapsight[mcp]"`. New GitHub
+  releases publish to PyPI by themselves.
 
 ## [0.1.0] - 2026-12-20
 

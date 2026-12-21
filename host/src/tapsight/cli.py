@@ -16,6 +16,12 @@ def _device(args: argparse.Namespace) -> Device:
     return Device(args.port or os.environ.get("TAPSIGHT_PORT"), baud=args.baud, timeout=args.timeout, on_log=log)
 
 
+def cmd_doctor(args: argparse.Namespace) -> int:
+    from .doctor import diagnose
+
+    return 1 if diagnose(args.port or os.environ.get("TAPSIGHT_PORT"), baud=args.baud) else 0
+
+
 def cmd_ports(args: argparse.Namespace) -> int:
     ports = candidate_ports()
     for p in ports:
@@ -88,6 +94,16 @@ def cmd_wait(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_record(args: argparse.Namespace) -> int:
+    from .record import record_apng
+
+    with _device(args) as d:
+        print("recording %s for %.0f s; use the board as usual" % (args.out, args.seconds), file=sys.stderr)
+        n, size = record_apng(d, args.out, args.seconds, args.fps)
+    print("%s: %d pictures, %d KB (an animated PNG: browsers and GitHub play it)" % (args.out, n, (size + 1023) // 1024))
+    return 0
+
+
 def cmd_golden(args: argparse.Namespace) -> int:
     with _device(args) as d:
         print("saved", d.wait_until_still().save_golden(args.name, args.goldens))
@@ -134,6 +150,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("ports", help="list serial ports that look like ESP32 boards").set_defaults(fn=cmd_ports)
+    sub.add_parser("doctor", parents=[common], help="find out why tapsight can't reach the board, and what to change").set_defaults(fn=cmd_doctor)
     sub.add_parser("info", parents=[common], help="show the device's screen size and what it supports").set_defaults(fn=cmd_info)
 
     s = sub.add_parser("shot", parents=[common], help="save a screenshot as PNG")
@@ -171,6 +188,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     goldens = argparse.ArgumentParser(add_help=False)
     goldens.add_argument("--goldens", help="folder of reference pictures (default: $TAPSIGHT_GOLDENS or tests/screens)")
+
+    r = sub.add_parser("record", parents=[common], help="record the screen as an animated PNG")
+    r.add_argument("out", help="file to write, e.g. demo.png")
+    r.add_argument("--seconds", "-s", type=float, default=10.0, help="how long to record (default 10)")
+    r.add_argument("--fps", type=float, default=10.0, help="most pictures a second (default 10)")
+    r.set_defaults(fn=cmd_record)
 
     g = sub.add_parser("golden", parents=[common, goldens], help="save the screen as a reference picture")
     g.add_argument("name")

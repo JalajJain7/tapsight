@@ -25,7 +25,7 @@ body:
     id: host
     attributes:
       label: Computer and tapsight version
-      placeholder: e.g. macOS 15, tapsight 0.1.0 (tapsight --version)
+      placeholder: e.g. macOS 15, tapsight 0.2.0 (tapsight --version)
   - type: textarea
     id: logs
     attributes:

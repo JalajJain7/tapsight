@@ -18,7 +18,7 @@ what the screen shows and play back taps, and a program on your laptop
 flash with. Claude Code, Codex or Cursor can then take a screenshot of the
 real device, tap a button, and look again.
 
-> Status: 0.1.0. Screenshots, taps and the browser view work on a real
+> Status: 0.2.0. Screenshots, taps and the browser view work on a real
 > Waveshare ESP32-S3-Touch-LCD-1.69 with LVGL 9. The other examples build in CI
 > and wait for a board report.
 
@@ -121,6 +121,8 @@ tapsight view                     # the screen in a browser tab: click to tap, d
 tapsight golden home              # save the screen as tests/screens/home.png
 tapsight compare home --diff d.png
 tapsight button 0                 # press a physical button the firmware exposes
+tapsight record demo.png -s 10    # 10 seconds of the screen as an animated PNG
+tapsight doctor                   # can't connect? this says what to change
 ```
 
 ## Picture tests
@@ -162,6 +164,7 @@ Screenshots show whatever is on screen, including private data.
 | Waveshare ESP32-S3-Touch-LCD-1.69 | LovyanGFX sprite | rows from the sprite | example builds in CI, hardware test pending |
 | ESP32-2432S028R ("Cheap Yellow Display") | TFT_eSPI | rows read back from the ILI9341 | example builds in CI, hardware test pending |
 | Any ESP32 | your own buffer | rows from your buffer | builds in CI |
+| SSD1306 / SH1106 OLED (128 x 64) | your own or Adafruit_SSD1306 buffer | 1-bit rows converted on the way | builds in CI, hardware test pending |
 | ESP32, ESP32-S3 with ESP-IDF 5.1 to 5.3 | your own buffer or LVGL 9 | rows from your buffer, or a copy | builds in CI, hardware test pending |
 
 Your board isn't here? It most likely works already: tapsight only needs the
@@ -171,7 +174,11 @@ pixels you draw and a serial port. Please open an issue with what you tried.
 
 - The picture is your frame buffer, not the glass: a wrong colour order on the
   panel or a dark backlight won't show.
-- RGB565 only. LVGL display rotation is handled (pass the rotated size to
+- Pictures travel as RGB565. 24-bit, 32-bit, grey and 1-bit buffers (OLEDs
+  such as the SSD1306) are converted on the way with the row readers in
+  `tapsight_pixels.h`, and `tapsight_lvgl.h` handles LVGL at 16, 24 and 32
+  bits.
+- LVGL display rotation is handled (pass the rotated size to
   `Tapsight.begin()`); with other libraries, give tapsight rows in the
   orientation people see.
 - Apps that draw straight to the panel with no buffer need to pass each
@@ -187,6 +194,7 @@ pixels you draw and a serial port. Please open an issue with what you tried.
 | `examples/platformio/waveshare_s3_169_sprite/` | LovyanGFX sprite drawing app, same board, no LVGL |
 | `examples/platformio/cheap_yellow_display/` | TFT_eSPI on the ESP32-2432S028R: no PSRAM, reads rows back from the panel |
 | `examples/RowReader/` | Arduino sketch with your own frame buffer, any ESP32 |
+| `examples/MonoBuffer/` | Arduino sketch with a 1-bit SSD1306-style OLED buffer |
 | `examples/esp-idf/row_reader/` | The same in a plain ESP-IDF app, over USB Serial/JTAG or a UART |
 | `test/native/` | Device core unit tests and a simulated board, run on the computer |
 | `test/lvgl/` | The LVGL hooks against real LVGL 9, on the computer |

@@ -115,3 +115,70 @@ def decode_png_rgb(data: bytes) -> Tuple[int, int, bytes]:
             out[o : o + width * 3] = px
         prev = line
     return width, height, bytes(out)
+
+
+def _changed_box(width: int, height: int, a: bytes, b: bytes):
+    """The smallest rectangle (x, y, w, h) holding every pixel that differs
+    between two packed RGB images, or None when they are the same."""
+    stride = width * 3
+    rows = [y for y in range(height) if a[y * stride : (y + 1) * stride] != b[y * stride : (y + 1) * stride]]
+    if not rows:
+        return None
+    y0, y1 = rows[0], rows[-1]
+    x0, x1 = width, -1
+    for y in rows:
+        ra, rb = a[y * stride : (y + 1) * stride], b[y * stride : (y + 1) * stride]
+        for x in range(width):
+            if ra[x * 3 : x * 3 + 3] != rb[x * 3 : x * 3 + 3]:
+                x0 = min(x0, x)
+                break
+        for x in range(width - 1, -1, -1):
+            if ra[x * 3 : x * 3 + 3] != rb[x * 3 : x * 3 + 3]:
+                x1 = max(x1, x)
+                break
+    return x0, y0, x1 - x0 + 1, y1 - y0 + 1
+
+
+def _crop_rows(width: int, rgb: bytes, x: int, y: int, w: int, h: int) -> bytes:
+    raw = bytearray()
+    for yy in range(y, y + h):
+        raw.append(0)
+        raw += rgb[(yy * width + x) * 3 : (yy * width + x + w) * 3]
+    return zlib.compress(bytes(raw), 6)
+
+
+def encode_apng(width: int, height: int, frames, loops: int = 0) -> bytes:
+    """Writes an animated PNG from (rgb, delay_ms) pairs, each rgb packed 8-bit
+    RGB of the whole screen. Frames that don't change anything are folded into
+    the one before, and later frames carry only the rectangle that changed.
+    Browsers and GitHub show it as an animation; other viewers show frame 1."""
+    merged = []
+    for rgb, delay in frames:
+        if merged and merged[-1][0] == rgb:
+            merged[-1][1] += delay
+        else:
+            merged.append([rgb, delay])
+    if not merged:
+        raise ValueError("no frames")
+    out = [b"\x89PNG\r\n\x1a\n", _chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))]
+    out.append(_chunk(b"acTL", struct.pack(">II", len(merged), loops)))
+    seq = 0
+    prev = None
+    for rgb, delay in merged:
+        delay = max(1, min(int(delay), 65535))
+        if prev is None:
+            box = (0, 0, width, height)
+        else:
+            box = _changed_box(width, height, prev, rgb) or (0, 0, 1, 1)
+        x, y, w, h = box
+        out.append(_chunk(b"fcTL", struct.pack(">IIIIIHHBB", seq, w, h, x, y, delay, 1000, 0, 0)))
+        seq += 1
+        data = _crop_rows(width, rgb, x, y, w, h)
+        if prev is None:
+            out.append(_chunk(b"IDAT", data))
+        else:
+            out.append(_chunk(b"fdAT", struct.pack(">I", seq) + data))
+            seq += 1
+        prev = rgb
+    out.append(_chunk(b"IEND", b""))
+    return b"".join(out)
