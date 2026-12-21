@@ -26,6 +26,13 @@ All notable changes to this project are listed here. The format follows
   `screenshot(region=...)` in Python and x, y, width and height on the MCP
   `screenshot` tool. The device sends only that rectangle; with older firmware
   the host cuts it from a whole picture.
+- UI flows (issue #17): `tapsight run flows/` runs YAML files of steps (`tap:
+  Settings`, `type`, `key`, `swipe`, `button`, `wait: still`, `see`, `gone`,
+  `expect` against a reference picture, `shot`), prints ok or FAIL per step,
+  writes diff pictures and exits 1 on any failure. `--save-goldens` makes the
+  reference pictures on a first run. The MCP tool `run_flow` takes the same
+  steps. The YAML is read by tapsight itself, so nothing new to install. See
+  docs/FLOWS.md and the example in the LVGL demo.
 - Protocol: new UI (`0x06`), UI_ITEMS (`0x86`) and TEXT (`0x07`) packets, an
   optional rectangle on SHOT, caps bits 3 and 4 and status 6 (nothing to type
   into). Older firmware answers "not supported", and the tools say so.

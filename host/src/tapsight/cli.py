@@ -82,6 +82,36 @@ def cmd_type(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_run(args: argparse.Namespace) -> int:
+    from .flow import FlowError, FlowResult, flow_files, format_step, load_flow, run_flow
+
+    try:
+        files = flow_files(args.flows)
+    except FlowError as e:
+        print("tapsight: %s" % e, file=sys.stderr)
+        return 2
+    results = []
+    with _device(args) as d:
+        for path in files:
+            name = os.path.splitext(os.path.basename(path))[0]
+            print(path)
+            try:
+                steps = load_flow(path)
+            except (OSError, FlowError) as e:
+                print("  FAIL can't read it: %s" % e)
+                results.append(FlowResult(name, [], str(e)))
+                continue
+            r = run_flow(
+                d, steps, name, args.goldens, args.diffs, args.save_goldens, on_step=lambda s: print(format_step(s), flush=True)
+            )
+            if not r.ok and len(r.steps) < len(steps):
+                print("  stopped: %d later step(s) not run" % (len(steps) - len(r.steps)))
+            results.append(r)
+    passed = sum(1 for r in results if r.ok)
+    print("%d of %d flow(s) passed" % (passed, len(results)))
+    return 0 if passed == len(results) else 1
+
+
 def cmd_tap(args: argparse.Namespace) -> int:
     with _device(args) as d:
         d.tap(args.x, args.y, args.ms)
@@ -266,6 +296,12 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--seconds", "-s", type=float, default=10.0, help="how long to record (default 10)")
     r.add_argument("--fps", type=float, default=10.0, help="most pictures a second (default 10)")
     r.set_defaults(fn=cmd_record)
+
+    fl = sub.add_parser("run", parents=[common, goldens], help="run UI flows from YAML files (exit 1 if any step fails)")
+    fl.add_argument("flows", nargs="+", help="flow files, folders of them, or globs like 'flows/*.yaml'")
+    fl.add_argument("--diffs", default="tapsight-diffs", help="where diff pictures of failed checks go (default tapsight-diffs)")
+    fl.add_argument("--save-goldens", action="store_true", help="save each 'expect' screen as its reference picture instead of comparing")
+    fl.set_defaults(fn=cmd_run)
 
     g = sub.add_parser("golden", parents=[common, goldens], help="save the screen as a reference picture")
     g.add_argument("name")

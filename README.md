@@ -112,7 +112,8 @@ Or without installing anything first: `claude mcp add tapsight -- uvx --from "ta
 
 The MCP server gives the agent `device_info`, `screenshot`, `tap`,
 `screen_objects`, `tap_text` and `type_text` (LVGL apps: what's on screen as
-text, tapping a button by its label, and typing into a field), `long_press`, `swipe`, `press_button`, `wait_until_still`, `save_golden`,
+text, tapping a button by its label, and typing into a field), `run_flow`
+(a whole flow file, see below), `long_press`, `swipe`, `press_button`, `wait_until_still`, `save_golden`,
 `compare` (with a diff picture), `device_log` (the firmware's own log lines,
 crash reports included) and `disconnect`, which frees the port so the
 agent can flash; the next call reconnects. Leave out `--port` and it finds the
@@ -145,6 +146,24 @@ def test_settings_opens(screen):
 Run `pytest --tapsight-port /dev/cu.usbmodem101`. A missing reference is
 saved from the screen on the first run; `--tapsight-update` saves them all
 again. A mismatch leaves `tests/screens/.diffs/<name>.diff.png`.
+
+## UI flows
+
+For firmware projects that would rather not write Python, a flow file lists
+the steps:
+
+```yaml
+- tap: Settings          # by the text on the button
+- type: my-wifi
+- key: enter
+- see: Connected
+- expect: settings       # compare with tests/screens/settings.png
+```
+
+`tapsight run flows/` runs each file, prints ok or FAIL per step, writes diff
+pictures for failed checks and exits 1 on any failure, so it fits a CI job
+with a board attached. Agents get the same as the MCP tool `run_flow`. Every
+step is in [docs/FLOWS.md](docs/FLOWS.md).
 
 ## How it works
 
@@ -192,8 +211,8 @@ pixels you draw and a serial port. Please open an issue with what you tried.
 
 ## Roadmap
 
-0.3 lets the agent find and tap things by their label, type text and take
-pictures of part of the screen (all three on main), and run whole UI flows; 0.4 adds more boards; 0.5 adds Wi-Fi. See
+0.3 lets the agent find and tap things by their label, type text, take
+pictures of part of the screen and run whole UI flows (all on main); 0.4 adds more boards; 0.5 adds Wi-Fi. See
 [ROADMAP.md](ROADMAP.md), and pick an issue marked **good first issue** to
 start.
 

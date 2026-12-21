@@ -2,7 +2,7 @@
 
 Tools: device_info, screenshot (whole screen or a part), screen_objects, tap,
 tap_text, type_text, long_press, swipe, press_button, wait_until_still,
-save_golden, compare, device_log and disconnect (before flashing).
+save_golden, compare, run_flow, device_log and disconnect (before flashing).
 
     claude mcp add tapsight -- uvx --from "tapsight[mcp]" tapsight mcp
 
@@ -127,6 +127,31 @@ def build_server(
         and "\\t" moves to the next field."""
         run(lambda d: d.type_text(text + ("\n" if enter else "")))
         return f"typed {len(text)} character(s)" + (" and pressed Enter" if enter else "")
+
+    @server.tool()
+    def run_flow(flow: str) -> str:
+        """Runs a UI flow: YAML steps such as "- tap: Settings", "- type: hello", "- key: enter",
+        "- see: Saved", "- expect: home" (compare with a reference picture), "- wait: still".
+        Pass the YAML itself or the path of a .yaml file. Stops at the first failing step and
+        reports each step's result."""
+        import os
+
+        from .flow import FlowError, format_step, load_flow, parse_flow
+        from .flow import run_flow as run_steps
+
+        try:
+            if flow.strip().endswith((".yaml", ".yml")) and "\n" not in flow.strip() and os.path.exists(flow.strip()):
+                steps, name = load_flow(flow.strip()), os.path.splitext(os.path.basename(flow.strip()))[0]
+            else:
+                steps, name = parse_flow(flow), "flow"
+        except (OSError, FlowError) as e:
+            return "can't read the flow: %s" % e
+        r = run(lambda d: run_steps(d, steps, name, goldens))
+        lines = [format_step(s) for s in r.steps]
+        if not r.ok and len(r.steps) < len(steps):
+            lines.append("  stopped: %d later step(s) not run" % (len(steps) - len(r.steps)))
+        lines.append("passed" if r.ok else "failed")
+        return "\n".join(lines)
 
     @server.tool()
     def long_press(x: int, y: int, ms: int = 800) -> str:
