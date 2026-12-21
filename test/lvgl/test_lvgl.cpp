@@ -30,10 +30,17 @@ static int gW = 0;
 
 static void flushCb(lv_display_t* d, const lv_area_t* a, uint8_t* px) {
   tapsight_lvgl_flush(d, a, px);
-  const uint16_t* p = (const uint16_t*)px;
   const int w = a->x2 - a->x1 + 1;
   for (int y = a->y1; y <= a->y2; y++)
-    for (int x = a->x1; x <= a->x2; x++) gPanel[(size_t)y * gW + x] = p[(size_t)(y - a->y1) * w + (x - a->x1)];
+    for (int x = a->x1; x <= a->x2; x++) {
+      const size_t i = (size_t)(y - a->y1) * w + (x - a->x1);
+#if LV_COLOR_DEPTH == 16
+      gPanel[(size_t)y * gW + x] = ((const uint16_t*)px)[i];
+#else
+      const uint8_t* q = px + i * (LV_COLOR_DEPTH / 8);  // blue, green, red
+      gPanel[(size_t)y * gW + x] = rgb565(q[2], q[1], q[0]);
+#endif
+    }
   lv_display_flush_ready(d);
 }
 
@@ -132,7 +139,7 @@ static void scenario(lv_display_rotation_t rot, int physW, int physH) {
   const int W = lv_display_get_horizontal_resolution(disp), H = lv_display_get_vertical_resolution(disp);
   gW = W;
   gPanel.assign((size_t)W * H, 0);
-  static uint16_t buf[320 * 40];
+  static uint32_t buf[320 * 40];  // room for 32-bit colour
   lv_display_set_buffers(disp, buf, nullptr, sizeof buf, LV_DISPLAY_RENDER_MODE_PARTIAL);
   lv_display_set_flush_cb(disp, flushCb);
 
@@ -174,7 +181,7 @@ static void scenario(lv_display_rotation_t rot, int physW, int physH) {
   CHECK(tap(*io, W / 2, H / 2));  // empty middle
   run(100);
   CHECK(clicks == 1 && clicks2 == 1);
-  printf("rotation %d (%dx%d logical): clicks %d and %d\n", (int)rot * 90, W, H, clicks, clicks2);
+  printf("%d-bit, rotation %d (%dx%d logical): clicks %d and %d\n", LV_COLOR_DEPTH, (int)rot * 90, W, H, clicks, clicks2);
   lv_display_delete(disp);
 }
 

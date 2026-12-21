@@ -8,7 +8,7 @@
   "license": "MIT",
   "frameworks": "arduino",
   "platforms": "espressif32",
-  "headers": ["tapsight.h", "tapsight_lvgl.h"],
+  "headers": ["tapsight.h", "tapsight_lvgl.h", "tapsight_idf.h", "tapsight_pixels.h"],
   "export": { "exclude": ["host", "test", "docs", ".github", "examples/platformio/*/.pio"] },
   "build": { "srcDir": "src" }
 }

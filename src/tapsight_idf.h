@@ -35,6 +35,7 @@
 #include "sdkconfig.h"
 #include "soc/soc_caps.h"
 #include "tapsight_core.h"
+#include "tapsight_pixels.h"
 
 #if SOC_USB_SERIAL_JTAG_SUPPORTED
 #include "driver/usb_serial_jtag.h"

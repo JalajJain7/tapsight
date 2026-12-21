@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "tapsight_core.h"
+#include "tapsight_pixels.h"
 
 using namespace tapsight;
 
@@ -404,7 +405,43 @@ static void testChangedRows() {
   CHECK(delta == 0 && sent == H);
 }
 
+static void testPixels() {
+  uint16_t row[16];
+  // 24-bit, red first and blue first
+  const uint8_t rgb[6] = {255, 0, 0, 0, 0, 255};
+  Rgb888Buffer a{rgb, false};
+  CHECK(readRgb888Row(&a, 0, row, 2) && row[0] == 0xF800 && row[1] == 0x001F);
+  Rgb888Buffer a2{rgb, true};
+  CHECK(readRgb888Row(&a2, 0, row, 2) && row[0] == 0x001F && row[1] == 0xF800);
+  // 32-bit 0xAARRGGBB, second row through the stride
+  const uint32_t x32[4] = {0, 0, 0xFF00FF00u, 0x00FFFFFFu};
+  Xrgb8888Buffer b{x32, 2};
+  CHECK(readXrgb8888Row(&b, 1, row, 2) && row[0] == 0x07E0 && row[1] == 0xFFFF);
+  // grey
+  const uint8_t g[2] = {0, 255};
+  Gray8Buffer gb{g};
+  CHECK(readGray8Row(&gb, 0, row, 2) && row[0] == 0 && row[1] == 0xFFFF);
+  // 1-bit rows, 10 pixels wide = 2 bytes a row
+  const uint8_t m[4] = {0x80, 0x40, 0x01, 0x00};  // row 0: pixels 0 and 9 (msb) ; row 1: pixel 7 (msb)
+  MonoBuffer mm{m, MonoLayout::RowsMsbFirst, 0xFFFF, 0x0000};
+  CHECK(readMonoRow(&mm, 0, row, 10) && row[0] == 0xFFFF && row[1] == 0 && row[9] == 0xFFFF);
+  CHECK(readMonoRow(&mm, 1, row, 10) && row[7] == 0xFFFF && row[0] == 0);
+  MonoBuffer ml{m, MonoLayout::RowsLsbFirst, 0x1234, 0x0001};
+  CHECK(readMonoRow(&ml, 0, row, 10) && row[7] == 0x1234 && row[0] == 0x0001 && row[14 - 8] == 0x0001);
+  // SSD1306 pages: 4 wide, 16 tall; pixel (2, 0) and (1, 9)
+  uint8_t pages[8] = {0};
+  pages[2] |= 1;            // page 0, column 2, bit 0 = row 0
+  pages[4 + 1] |= 1 << 1;   // page 1, column 1, bit 1 = row 9
+  MonoBuffer mp{pages, MonoLayout::VerticalPages};
+  CHECK(readMonoRow(&mp, 0, row, 4) && row[2] == 0xFFFF && row[1] == 0);
+  CHECK(readMonoRow(&mp, 9, row, 4) && row[1] == 0xFFFF && row[2] == 0);
+  CHECK(readMonoRow(&mp, 8, row, 4) && row[1] == 0);
+  MonoBuffer none;
+  CHECK(!readMonoRow(&none, 0, row, 4));
+}
+
 int main() {
+  testPixels();
   testChangedRows();
   testButtonsAndFps();
   testCrc();

@@ -24,6 +24,7 @@
 #include <Arduino.h>
 
 #include "tapsight_core.h"
+#include "tapsight_pixels.h"
 
 #define TAPSIGHT_VERSION "0.1.0"
 

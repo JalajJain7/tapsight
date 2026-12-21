@@ -4,8 +4,9 @@
 LVGL ?= lvgl
 CC ?= gcc
 CXX ?= g++
-OUT ?= build
-DEFS = -DARDUINO=10819 -DLV_CONF_SKIP -DLV_COLOR_DEPTH=16 -DLV_USE_LOG=0 -DTAPSIGHT_ENABLE
+DEPTH ?= 16
+OUT ?= build/$(DEPTH)
+DEFS = -DARDUINO=10819 -DLV_CONF_SKIP -DLV_COLOR_DEPTH=$(DEPTH) -DLV_USE_LOG=0 -DTAPSIGHT_ENABLE
 CFLAGS = -O1 -g $(DEFS) -I$(LVGL)
 CXXFLAGS = -std=c++17 -O1 -g -Wall -Wextra $(DEFS) -I$(LVGL) -Istub -I../../src
 
@@ -19,11 +20,11 @@ $(OUT)/lv/%.o: $(LVGL)/%.c
 $(OUT)/liblvgl.a: $(LV_OBJ)
 	@ar rcs $@ $^
 
-$(OUT)/test_lvgl: test_lvgl.cpp ../../src/tapsight_core.cpp ../../src/tapsight_lvgl.h ../../src/tapsight.h $(OUT)/liblvgl.a
+$(OUT)/test_lvgl: test_lvgl.cpp ../../src/tapsight_core.cpp ../../src/tapsight_lvgl.h ../../src/tapsight.h ../../src/tapsight_pixels.h $(OUT)/liblvgl.a
 	$(CXX) $(CXXFLAGS) -o $@ test_lvgl.cpp ../../src/tapsight_core.cpp $(OUT)/liblvgl.a -lm
 
 test: $(OUT)/test_lvgl
-	./$(OUT)/test_lvgl
+	$(OUT)/test_lvgl
 
 clean:
 	rm -rf $(OUT)

@@ -10,7 +10,8 @@
 //   Tapsight.useShadowBuffer();
 //   tapsight_lvgl_add_touch(display);     // taps from the host
 //
-// The flush hook assumes LV_COLOR_DEPTH 16. With display rotation, pass the
+// The flush hook works with LV_COLOR_DEPTH 16, 24 and 32 (the last two are
+// converted to RGB565 as they are copied). With display rotation, pass the
 // rotated size to Tapsight.begin() (lv_display_get_horizontal_resolution and
 // lv_display_get_vertical_resolution): screenshots and taps then use the
 // coordinates you see on the screen.
@@ -19,6 +20,7 @@
 #pragma once
 
 #include <lvgl.h>
+#include <stdlib.h>
 
 #if defined(ARDUINO)
 #include "tapsight.h"
@@ -31,7 +33,32 @@
 #endif
 
 inline void tapsight_lvgl_flush(lv_display_t* disp, const lv_area_t* area, const uint8_t* px_map) {
+#if LV_COLOR_DEPTH == 16
   Tapsight.area(area->x1, area->y1, area->x2, area->y2, (const uint16_t*)px_map);
+#elif LV_COLOR_DEPTH == 24 || LV_COLOR_DEPTH == 32
+#ifdef TAPSIGHT_ENABLE
+  // Converted to RGB565 one row at a time; LVGL stores blue, green, red (and
+  // alpha at 32 bits).
+  const int bpp = LV_COLOR_DEPTH / 8;
+  const int w = (int)(area->x2 - area->x1 + 1);
+  static uint16_t* line = nullptr;
+  static int cap = 0;
+  if (w > cap) {
+    free(line);
+    line = (uint16_t*)malloc((size_t)w * 2);
+    cap = line ? w : 0;
+  }
+  if (line) {
+    for (int y = (int)area->y1; y <= (int)area->y2; y++) {
+      const uint8_t* p = px_map + (size_t)(y - area->y1) * (size_t)w * bpp;
+      for (int x = 0; x < w; x++, p += bpp) line[x] = tapsight::rgb565(p[2], p[1], p[0]);
+      Tapsight.area(area->x1, y, area->x2, y, line);
+    }
+  }
+#endif
+#else
+#error "tapsight_lvgl.h handles LV_COLOR_DEPTH 16, 24 and 32; for other depths give Tapsight.setRowReader() a reader from tapsight_pixels.h"
+#endif
   if (disp && lv_display_flush_is_last(disp)) Tapsight.frameDone();
 }
 

@@ -13,12 +13,15 @@ jobs:
       - run: make -C test/native test sim
 
   lvgl:
-    name: LVGL 9 integration (on Linux)
+    name: LVGL 9 integration, ${{ matrix.depth }}-bit colour (on Linux)
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        depth: [16, 24, 32]
     steps:
       - uses: actions/checkout@v4
       - run: git clone --depth 1 -b v9.2.2 https://github.com/lvgl/lvgl.git test/lvgl/lvgl
-      - run: make -C test/lvgl -j4 test
+      - run: make -C test/lvgl -j4 DEPTH=${{ matrix.depth }} test
 
   host:
     name: Host tests (Python ${{ matrix.python }})
@@ -99,7 +102,7 @@ jobs:
           if [ "${{ matrix.release }}" = "false" ] && [ "$FOUND" = "no" ]; then exit 1; fi
 
   arduino-sketch:
-    name: Build the RowReader sketch
+    name: Build the Arduino sketches
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -108,3 +111,4 @@ jobs:
           python-version: "3.12"
       - run: pip install platformio
       - run: pio ci examples/RowReader/RowReader.ino --lib=. --board=esp32dev --board=esp32-s3-devkitc-1
+      - run: pio ci examples/MonoBuffer/MonoBuffer.ino --lib=. --board=esp32dev --board=esp32-c3-devkitm-1
