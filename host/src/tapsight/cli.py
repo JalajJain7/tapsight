@@ -39,7 +39,7 @@ def cmd_info(args: argparse.Namespace) -> int:
         print("board:     %s" % (i.board or "-"))
         print("firmware:  %s" % (i.firmware or "-"))
         print("screen:    %d x %d, RGB565" % (i.width, i.height))
-        print("can do:    %s" % (", ".join(n for n, ok in (("screenshot", i.can_shoot), ("touch", i.can_touch), ("buttons", i.buttons > 0), ("list objects", i.can_list)) if ok) or "nothing yet"))
+        print("can do:    %s" % (", ".join(n for n, ok in (("screenshot", i.can_shoot), ("touch", i.can_touch), ("buttons", i.buttons > 0), ("list objects", i.can_list), ("typing", i.can_type)) if ok) or "nothing yet"))
         print("buttons:   %d" % i.buttons)
         if i.fps:
             print("frames:    %.1f per second" % i.fps)
@@ -52,12 +52,33 @@ def cmd_info(args: argparse.Namespace) -> int:
 
 def cmd_shot(args: argparse.Namespace) -> int:
     with _device(args) as d:
-        f = d.screenshot(raw=args.raw)
+        f = d.screenshot(raw=args.raw, region=args.region)
         f.save_png(args.out)
         print(
             "%s: %d x %d, %.0f ms (device %.0f ms), %d bytes over the wire"
             % (args.out, f.width, f.height, f.total_ms, f.capture_ms, f.wire_bytes)
         )
+    return 0
+
+
+def _region(text: str):
+    try:
+        parts = [int(v) for v in text.replace(" ", "").split(",")]
+    except ValueError:
+        parts = []
+    if len(parts) != 4:
+        raise argparse.ArgumentTypeError("give the region as x,y,width,height, e.g. 0,0,120,60")
+    return tuple(parts)
+
+
+def cmd_type(args: argparse.Namespace) -> int:
+    with _device(args) as d:
+        if args.text:
+            d.type_text(args.text)
+        for k in args.key or []:
+            d.press_key(k)
+        if args.enter:
+            d.press_key("enter")
     return 0
 
 
@@ -188,6 +209,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("shot", parents=[common], help="save a screenshot as PNG")
     s.add_argument("out", help="PNG file to write")
     s.add_argument("--raw", action="store_true", help="ask for uncompressed pixels (for debugging)")
+    s.add_argument("--region", type=_region, metavar="X,Y,W,H", help="only this part of the screen")
     s.set_defaults(fn=cmd_shot)
 
     t = sub.add_parser("tap", parents=[common], help="tap a point")
@@ -202,6 +224,12 @@ def build_parser() -> argparse.ArgumentParser:
     tt.add_argument("--nth", type=int, default=0, help="which match when several show the text (0 = best)")
     tt.add_argument("--ms", type=int, default=0, help="how long the finger stays down (default 80)")
     tt.set_defaults(fn=cmd_tap_text)
+
+    ty = sub.add_parser("type", parents=[common], help="type text into the focused field (tap it first)")
+    ty.add_argument("text", nargs="?", default="")
+    ty.add_argument("--key", action="append", help="then press a key: enter, backspace, tab, left, right, ... (repeatable)")
+    ty.add_argument("--enter", action="store_true", help="press Enter at the end")
+    ty.set_defaults(fn=cmd_type)
 
     tr = sub.add_parser("tree", parents=[common], help="list the objects on screen with their text and position")
     tr.add_argument("--json", action="store_true", help="print JSON")

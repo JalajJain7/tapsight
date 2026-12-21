@@ -108,6 +108,7 @@ void Core::begin(Port* port, int w, int h, uint8_t* scratch, uint16_t* rowbuf) {
   row_ = rowbuf;
   inLen_ = 0;
   script_ = Script();
+  text_ = TextScript();
 }
 
 void Core::setRowReader(RowReader fn, void* ctx) {
@@ -178,7 +179,7 @@ void Core::sendInfo() {
   put16(p + o, (uint16_t)h_);
   o += 2;
   p[o++] = 1;  // pixel format: RGB565
-  p[o++] = (uint8_t)(((reader_ || shadow_) ? kCapShot : 0) | (touchOn_ ? kCapTouch : 0) | (buttons_ ? kCapButtons : 0) | (uiFn_ ? kCapUi : 0));
+  p[o++] = (uint8_t)(((reader_ || shadow_) ? kCapShot : 0) | (touchOn_ ? kCapTouch : 0) | (buttons_ ? kCapButtons : 0) | (uiFn_ ? kCapUi : 0) | (textOn_ ? kCapText : 0));
   put32(p + o, info.freeHeap);
   o += 4;
   put32(p + o, info.freePsram);
@@ -218,28 +219,43 @@ uint32_t Core::rowHash(const uint16_t* px, int w) {
   return h;
 }
 
-void Core::sendShot(uint16_t id, uint8_t flags, uint16_t base, bool hasBase) {
+void Core::sendShot(uint16_t id, uint8_t flags, uint16_t base, bool hasBase, int rx, int ry, int rw, int rh) {
   if (!reader_ && !(shadow_ && shadowFilled_)) {
     sendAck(id, shadow_ ? kNoFrame : kUnsupported);
     return;
   }
+  // A part of the screen: clip it; the whole screen when none was asked for.
+  const bool part = rw > 0 && rh > 0;
+  int x0 = 0, top = 0, pw = w_, ph = h_;
+  if (part) {
+    const int x1 = clampi(rx, 0, w_), y1 = clampi(ry, 0, h_);
+    const int x2 = clampi(rx + rw, 0, w_), y2 = clampi(ry + rh, 0, h_);
+    if (x2 <= x1 || y2 <= y1) {
+      sendAck(id, kBadRequest);
+      return;
+    }
+    x0 = x1, top = y1, pw = x2 - x1, ph = y2 - y1;
+  }
   const uint32_t t0 = micros_ ? micros_() : 0;
   const bool raw = flags & kShotRaw;
   // Only changed rows when the host still holds the picture we sent last.
-  const bool delta = (flags & kShotChanged) && hasBase && hashes_ && hashesValid_ && base == lastShotId_;
+  // Parts of the screen are always sent whole and leave that bookkeeping alone.
+  const bool delta = !part && (flags & kShotChanged) && hasBase && hashes_ && hashesValid_ && base == lastShotId_;
   const uint8_t enc = raw ? kRaw565 : kRle565;
   {
-    uint8_t p[8];
+    uint8_t p[12];
     put16(p, id);
-    put16(p + 2, (uint16_t)w_);
-    put16(p + 4, (uint16_t)h_);
+    put16(p + 2, (uint16_t)pw);
+    put16(p + 4, (uint16_t)ph);
     p[6] = enc;
     p[7] = delta ? 1 : 0;
+    put16(p + 8, (uint16_t)x0);
+    put16(p + 10, (uint16_t)top);
     sendPacket(kShotBegin, p, sizeof p);
   }
-  hashesValid_ = false;  // until this picture has gone out whole
+  if (!part) hashesValid_ = false;  // until this picture has gone out whole
   uint8_t* payload = scratch_ + kHeaderSize;
-  const size_t rowMax = raw ? (size_t)w_ * 2 : rleRowMax(w_);
+  const size_t rowMax = raw ? (size_t)pw * 2 : rleRowMax(pw);
   size_t used = 6;
   int y0 = 0, rows = 0, sent = 0;
   uint32_t total = 0;
@@ -254,12 +270,12 @@ void Core::sendShot(uint16_t id, uint8_t flags, uint16_t base, bool hasBase) {
     used = 6;
     rows = 0;
   };
-  for (int y = 0; y < h_; y++) {
+  for (int y = top; y < top + ph; y++) {
     if (!readRow(y, row_)) {
       ok = false;
       break;
     }
-    if (hashes_) {
+    if (hashes_ && !part) {
       const uint32_t hv = rowHash(row_, w_);
       const bool same = hashes_[y] == hv;
       hashes_[y] = hv;
@@ -269,21 +285,22 @@ void Core::sendShot(uint16_t id, uint8_t flags, uint16_t base, bool hasBase) {
       }
     }
     if (used + rowMax > kMaxPayload) flush();
-    if (!rows) y0 = y;
+    if (!rows) y0 = y - top;
+    const uint16_t* src = row_ + x0;
     if (raw) {
-      for (int x = 0; x < w_; x++) {
-        uint16_t c = swap_ ? (uint16_t)((row_[x] << 8) | (row_[x] >> 8)) : row_[x];
+      for (int x = 0; x < pw; x++) {
+        uint16_t c = swap_ ? (uint16_t)((src[x] << 8) | (src[x] >> 8)) : src[x];
         put16(payload + used + (size_t)x * 2, c);
       }
-      used += (size_t)w_ * 2;
+      used += (size_t)pw * 2;
     } else {
-      used += rleEncodeRow(row_, w_, payload + used, swap_);
+      used += rleEncodeRow(src, pw, payload + used, swap_);
     }
     rows++;
     sent++;
   }
   if (ok) flush();
-  if (ok && hashes_) {
+  if (ok && hashes_ && !part) {
     hashesValid_ = true;
     lastShotId_ = id;
   }
@@ -386,7 +403,10 @@ void Core::handle(uint8_t type, const uint8_t* p, size_t n, uint32_t nowMs) {
         sendAck(n >= 2 ? get16(p) : 0, kBadRequest);
         break;
       }
-      sendShot(get16(p), p[2], n >= 5 ? get16(p + 3) : 0, n >= 5);
+      if (n >= 13)  // a part of the screen: u16 x, y, width, height
+        sendShot(get16(p), p[2], get16(p + 3), true, get16(p + 5), get16(p + 7), get16(p + 9), get16(p + 11));
+      else
+        sendShot(get16(p), p[2], n >= 5 ? get16(p + 3) : 0, n >= 5);
       break;
     case kTouch: {
       if (n < 13) {
@@ -419,6 +439,64 @@ void Core::handle(uint8_t type, const uint8_t* p, size_t n, uint32_t nowMs) {
       if (!s.durMs) s.durMs = kind == kTap ? kTapMs : kind == kLongPress ? kLongPressMs : kSwipeMs;
       script_ = s;
       tick(nowMs);
+      break;
+    }
+    case kText: {
+      if (n < 2) {
+        sendAck(0, kBadRequest);
+        break;
+      }
+      const uint16_t id = get16(p);
+      if (!textOn_) {
+        sendAck(id, kUnsupported);
+        break;
+      }
+      if (text_.active) {
+        sendAck(id, kBusy);
+        break;
+      }
+      // UTF-8 to code points
+      TextScript t;
+      size_t i = 2;
+      bool bad = false;
+      while (i < n && !bad) {
+        const uint8_t b = p[i];
+        uint32_t c;
+        int more;
+        if (b < 0x80) c = b, more = 0;
+        else if ((b & 0xE0) == 0xC0) c = b & 0x1F, more = 1;
+        else if ((b & 0xF0) == 0xE0) c = b & 0x0F, more = 2;
+        else if ((b & 0xF8) == 0xF0) c = b & 0x07, more = 3;
+        else {
+          bad = true;
+          break;
+        }
+        if (i + (size_t)more >= n && more) {
+          bad = true;
+          break;
+        }
+        for (int k = 1; k <= more; k++) {
+          if ((p[i + k] & 0xC0) != 0x80) bad = true;
+          c = (c << 6) | (p[i + k] & 0x3F);
+        }
+        i += 1 + more;
+        if (!bad) {
+          if (t.n >= kTextMaxKeys) bad = true;
+          else t.keys[t.n++] = c;
+        }
+      }
+      if (bad) {
+        sendAck(id, kBadRequest);
+        break;
+      }
+      if (!t.n) {
+        sendAck(id, kOk);
+        break;
+      }
+      t.active = true;
+      t.id = id;
+      t.lastMs = nowMs;
+      text_ = t;
       break;
     }
     case kButton: {
@@ -490,7 +568,32 @@ void Core::frameDone(uint32_t nowMs) {
   }
 }
 
+bool Core::key(uint32_t* c) {
+  if (!keyPending()) return false;
+  *c = text_.keys[text_.next++];
+  return true;
+}
+
+void Core::keyFailed(uint8_t status) {
+  if (!text_.active) return;
+  const uint16_t id = text_.id;
+  text_ = TextScript();
+  sendAck(id, status);
+}
+
 void Core::tick(uint32_t nowMs) {
+  if (text_.active) {
+    if (text_.next >= text_.n) {  // every character taken
+      const uint16_t id = text_.id;
+      text_ = TextScript();
+      sendAck(id, kOk);
+    } else if (text_.next != text_.seen) {
+      text_.seen = text_.next;
+      text_.lastMs = nowMs;
+    } else if (nowMs - text_.lastMs > kReadTimeoutMs) {
+      keyFailed(kTimeout);
+    }
+  }
   if (btn_.active) {
     if (!btn_.started) {
       btn_.started = true;

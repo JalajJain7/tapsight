@@ -29,7 +29,8 @@ enum MsgType : uint8_t {
   kTouch = 0x03,
   kPing = 0x04,
   kButton = 0x05,
-  kUi = 0x06,  // list the objects on screen (labels, buttons, ...)
+  kUi = 0x06,    // list the objects on screen (labels, buttons, ...)
+  kText = 0x07,  // type text into the focused field
   // device -> host
   kInfo = 0x81,
   kShotBegin = 0x82,
@@ -46,7 +47,8 @@ enum Status : uint8_t {
   kUnsupported = 2,
   kBadRequest = 3,
   kNoFrame = 4,
-  kTimeout = 5,  // the app never read the injected pointer
+  kTimeout = 5,   // the app never read the injected pointer or keys
+  kNoTarget = 6,  // nothing on screen has focus to type into
 };
 
 enum Encoding : uint8_t {
@@ -70,7 +72,27 @@ enum Caps : uint8_t {
   kCapTouch = 1 << 1,
   kCapButtons = 1 << 2,
   kCapUi = 1 << 3,
+  kCapText = 1 << 4,
 };
+
+// Keys that travel as control characters inside TEXT (the same codes as
+// LVGL's LV_KEY_*). Everything else is a Unicode character.
+enum Key : uint32_t {
+  kKeyHome = 2,
+  kKeyEnd = 3,
+  kKeyBackspace = 8,
+  kKeyNext = 9,  // tab
+  kKeyEnter = 10,
+  kKeyPrev = 11,
+  kKeyUp = 17,
+  kKeyDown = 18,
+  kKeyRight = 19,
+  kKeyLeft = 20,
+  kKeyEsc = 27,
+  kKeyDelete = 127,
+};
+
+constexpr size_t kTextMaxKeys = 64;  // characters in one TEXT packet
 
 // ---- objects on screen ------------------------------------------------------
 
@@ -172,6 +194,14 @@ class Core {
   // button(i) next to its real GPIO reads.
   void setButtons(uint8_t count) { buttons_ = count; }
   bool button(int index) const { return btn_.active && btn_.started && btn_.index == index && btn_.down; }
+  // Typing: the host sends text, the app takes it one character at a time
+  // with key() (tapsight_lvgl.h does this for LVGL apps).
+  void setTextEnabled(bool on) { textOn_ = on; }
+  bool keyPending() const { return text_.active && text_.next < text_.n; }
+  bool key(uint32_t* c);
+  // The app can't take the text (e.g. nothing has focus): drops what's left
+  // and tells the host why.
+  void keyFailed(uint8_t status = kNoTarget);
   // Call once per finished frame; gives the host a frame rate.
   void frameDone(uint32_t nowMs);
 
@@ -196,7 +226,7 @@ class Core {
   void handle(uint8_t type, const uint8_t* p, size_t n, uint32_t nowMs);
   void sendInfo();
   void sendAck(uint16_t id, uint8_t status);
-  void sendShot(uint16_t id, uint8_t flags, uint16_t base, bool hasBase);
+  void sendShot(uint16_t id, uint8_t flags, uint16_t base, bool hasBase, int rx = 0, int ry = 0, int rw = 0, int rh = 0);
   void sendUi(uint16_t id);
   static uint32_t rowHash(const uint16_t* px, int w);
   bool readRow(int y, uint16_t* out);
@@ -214,6 +244,7 @@ class Core {
   bool hashesValid_ = false;
   uint16_t lastShotId_ = 0;
   bool touchOn_ = false;
+  bool textOn_ = false;
   InfoFiller infoFn_ = nullptr;
   UiWalker uiFn_ = nullptr;
   void* uiCtx_ = nullptr;
@@ -239,6 +270,14 @@ class Core {
     int16_t curX = 0, curY = 0;
     bool down = false;
   } script_;
+
+  struct TextScript {
+    bool active = false;
+    uint16_t id = 0;
+    uint32_t keys[kTextMaxKeys];
+    uint8_t n = 0, next = 0, seen = 0;
+    uint32_t lastMs = 0;
+  } text_;
 
   uint8_t buttons_ = 0;
   struct ButtonScript {

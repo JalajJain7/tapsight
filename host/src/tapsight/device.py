@@ -6,7 +6,7 @@ import struct
 import time
 from array import array
 from dataclasses import dataclass, field
-from typing import Callable, List, Optional
+from typing import Callable, List, Optional, Tuple
 
 import serial  # pyserial
 from serial.tools import list_ports
@@ -37,6 +37,19 @@ class Frame:
     total_ms: float  # request to last byte, on this computer
     wire_bytes: int
     rows_sent: int = -1  # rows that came over the wire; fewer when only changed rows were asked for
+    x: int = 0  # where this picture's top-left corner sits on the screen (parts of the screen)
+    y: int = 0
+
+    def crop(self, x: int, y: int, w: int, h: int) -> "Frame":
+        """The part of this picture at (x, y), w by h, clipped to the picture."""
+        x1, y1 = max(0, x), max(0, y)
+        x2, y2 = min(self.width, x + w), min(self.height, y + h)
+        if x2 <= x1 or y2 <= y1:
+            raise TapsightError("the region %d,%d %dx%d is outside the %dx%d screen" % (x, y, w, h, self.width, self.height))
+        px = array("H")
+        for row in range(y1, y2):
+            px.extend(self.pixels[row * self.width + x1 : row * self.width + x2])
+        return Frame(x2 - x1, y2 - y1, px, self.capture_ms, self.total_ms, self.wire_bytes, y2 - y1, self.x + x1, self.y + y1)
 
     def png(self) -> bytes:
         return encode_png(self.width, self.height, self.pixels)
@@ -259,23 +272,43 @@ class Device:
         self._wait(lambda p: p.type == P.PONG and p.payload == data)
         return (time.monotonic() - t0) * 1000
 
-    def screenshot(self, raw: bool = False, changed_only: bool = True) -> Frame:
+    def screenshot(self, raw: bool = False, changed_only: bool = True, region: Optional[Tuple[int, int, int, int]] = None) -> Frame:
         """Takes a screenshot. With changed_only, the device sends just the
-        rows that changed since the last picture this connection received."""
+        rows that changed since the last picture this connection received.
+        region=(x, y, w, h) asks for only that part of the screen, which is
+        quicker on big screens; the Frame's x and y say where it sits."""
         self._ready()
+        if region is not None:
+            x, y, w, h = (int(v) for v in region)
+            if w <= 0 or h <= 0 or x < 0 or y < 0:
+                raise TapsightError("region needs x, y >= 0 and a width and height above 0")
         while True:
             try:
+                if region is not None:
+                    return self._region(raw, x, y, w, h)
                 return self._screenshot(raw, changed_only)
             except _NoFrameYet:
                 if not self._booting():
                     raise TapsightError("screenshot failed: " + P.status_text(4))
                 time.sleep(0.25)  # the app hasn't drawn its first frame yet
 
-    def _screenshot(self, raw: bool, changed_only: bool) -> Frame:
+    def _region(self, raw: bool, x: int, y: int, w: int, h: int) -> Frame:
+        if self.info is None:
+            self.hello()
+        frame = self._screenshot(raw, False, (x, y, w, h))
+        if frame.x == 0 and frame.y == 0 and (frame.width, frame.height) == (self.info.width, self.info.height) and (w, h) != (frame.width, frame.height):
+            # firmware older than 0.3 sends the whole screen: cut the part here
+            return frame.crop(x, y, w, h)
+        return frame
+
+    def _screenshot(self, raw: bool, changed_only: bool, region: Optional[Tuple[int, int, int, int]] = None) -> Frame:
         rid = self._id()
         t0 = time.monotonic()
         flags = (P.SHOT_RAW if raw else 0) | (P.SHOT_CHANGED if changed_only and self._last else 0)
-        self._send(P.SHOT, struct.pack("<HBH", rid, flags, self._last_id))
+        if region is None:
+            self._send(P.SHOT, struct.pack("<HBH", rid, flags, self._last_id))
+        else:
+            self._send(P.SHOT, struct.pack("<HBHHHHH", rid, flags, self._last_id, *region))
         last, self._last = self._last, None  # forgotten until this one arrives whole
 
         def mine(p: P.Packet) -> bool:
@@ -291,6 +324,8 @@ class Device:
             raise TapsightError("screenshot: unexpected packet 0x%02x" % first.type)
         _, w, h, enc = struct.unpack_from("<HHHB", first.payload)
         delta = len(first.payload) > 7 and first.payload[7] == 1
+        ox, oy = struct.unpack_from("<HH", first.payload, 8) if len(first.payload) >= 12 else (0, 0)
+        part = (ox, oy) != (0, 0) or (self.info is not None and (w, h) != (self.info.width, self.info.height))
         if delta:
             if last is None or (last.width, last.height) != (w, h):
                 raise TapsightError("device sent only changed rows, but there is no earlier picture to add them to")
@@ -317,8 +352,11 @@ class Device:
                 break
         if seen != sent or (not delta and seen != h):
             raise TapsightError("screenshot incomplete: %d of %d rows arrived" % (seen, sent if delta else h))
-        frame = Frame(w, h, pixels, cap_us / 1000.0, (time.monotonic() - t0) * 1000, wire, seen)
-        self._last, self._last_id = frame, rid
+        frame = Frame(w, h, pixels, cap_us / 1000.0, (time.monotonic() - t0) * 1000, wire, seen, ox, oy)
+        if part:
+            self._last = last  # a part of the screen leaves "changed rows only" as it was
+        else:
+            self._last, self._last_id = frame, rid
         return frame
 
     def wait_until_still(self, timeout: float = 5.0, settle: int = 2) -> Frame:
@@ -400,6 +438,49 @@ class Device:
             cy = min(max(cy, 0), self.info.height - 1)
         self.tap(cx, cy, duration_ms)
         return target
+
+    # -- typing --------------------------------------------------------------------
+
+    KEYS = {
+        "enter": "\n", "backspace": "\b", "tab": "\t", "shift+tab": "\x0b", "esc": "\x1b", "delete": "\x7f",
+        "up": "\x11", "down": "\x12", "right": "\x13", "left": "\x14", "home": "\x02", "end": "\x03",
+    }
+
+    def type_text(self, text: str) -> None:
+        """Types text into whatever has focus on the device (tap a text field
+        first). Control characters act as keys: "\\n" is Enter, "\\b" Backspace,
+        "\\t" moves to the next field; see Device.KEYS and press_key()."""
+        self._ready()
+        data = text.encode("utf-8")
+        # split into packets of at most 60 bytes, never inside a character
+        start = 0
+        while start < len(data):
+            end = min(start + P.TEXT_CHUNK, len(data))
+            while end < len(data) and (data[end] & 0xC0) == 0x80:
+                end -= 1
+            self._type_chunk(data[start:end])
+            start = end
+
+    def press_key(self, name: str, times: int = 1) -> None:
+        """Presses a key by name: enter, backspace, tab, shift+tab, esc, delete,
+        up, down, left, right, home or end."""
+        k = self.KEYS.get(name.lower())
+        if k is None:
+            raise TapsightError("unknown key %r; known: %s" % (name, ", ".join(sorted(self.KEYS))))
+        self.type_text(k * times)
+
+    def _type_chunk(self, data: bytes) -> None:
+        rid = self._id()
+        self._send(P.TEXT, struct.pack("<H", rid) + data)
+        p = self._wait(lambda p: p.type == P.ACK and struct.unpack_from("<H", p.payload)[0] == rid, self.timeout + 2.5)
+        status = p.payload[2]
+        if status == 2:
+            raise TapsightError(
+                "this firmware can't take typed text; LVGL apps get it from tapsight_lvgl_add_touch() "
+                "(tapsight 0.3 or newer), other apps call Tapsight.enableText() and read Tapsight.key()"
+            )
+        if status:
+            raise TapsightError("typing failed: " + P.status_text(status))
 
     def press_button(self, index: int, duration_ms: int = 0) -> None:
         """Presses one of the board's physical buttons, if the firmware exposes it."""

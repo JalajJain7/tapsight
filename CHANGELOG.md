@@ -17,8 +17,18 @@ All notable changes to this project are listed here. The format follows
 - LVGL apps get this from `tapsight_lvgl_add_touch()` with no other change:
   it walks the active screen and the top layer. Other UI code can call
   `Tapsight.setUiWalker()` and report its own objects.
-- Protocol: new UI (`0x06`) and UI_ITEMS (`0x86`) packets and caps bit 3.
-  Older firmware answers "not supported", and the tools say so.
+- Typing (issue #19): `tapsight type "my-wifi" --enter` types into the field
+  that has focus (tap it first), MCP tool `type_text`, `Device.type_text()` and
+  `press_key()`. LVGL apps get it from `tapsight_lvgl_add_touch()`; the text
+  reaches the focused object as key events, with or without input groups.
+  Other apps call `Tapsight.enableText()` and read `Tapsight.key()`.
+- Part of the screen (issue #18): `tapsight shot part.png --region x,y,w,h`,
+  `screenshot(region=...)` in Python and x, y, width and height on the MCP
+  `screenshot` tool. The device sends only that rectangle; with older firmware
+  the host cuts it from a whole picture.
+- Protocol: new UI (`0x06`), UI_ITEMS (`0x86`) and TEXT (`0x07`) packets, an
+  optional rectangle on SHOT, caps bits 3 and 4 and status 6 (nothing to type
+  into). Older firmware answers "not supported", and the tools say so.
 
 ## [0.2.0] - 2026-12-21
 

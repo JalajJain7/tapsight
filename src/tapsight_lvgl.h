@@ -22,6 +22,7 @@
 #include <lvgl.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #if defined(ARDUINO)
 #include "tapsight.h"
@@ -237,10 +238,96 @@ inline void tapsight_lvgl_ui_walker(void* ctx, tapsight::UiSink& sink) {
   if (top && lv_obj_get_child_count(top)) tapsight_lvgl_walk(top, 0, sink);
 }
 
+#ifdef TAPSIGHT_ENABLE
+// ---- typing ------------------------------------------------------------------
+
+// The object that has focus: a textarea the host tapped, or the focused
+// object of the default group. The deepest focused object wins.
+inline lv_obj_t* tapsight_lvgl_focused_in(lv_obj_t* o) {
+  if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return nullptr;
+  lv_obj_t* found = lv_obj_has_state(o, LV_STATE_FOCUSED) ? o : nullptr;
+  const uint32_t kids = lv_obj_get_child_count(o);
+  for (uint32_t i = 0; i < kids; i++) {
+    lv_obj_t* f = tapsight_lvgl_focused_in(lv_obj_get_child(o, (int32_t)i));
+    if (f) found = f;
+  }
+  return found;
+}
+
+inline lv_obj_t* tapsight_lvgl_key_target(lv_display_t* disp) {
+  lv_obj_t* top = lv_display_get_layer_top(disp);
+  lv_obj_t* f = top ? tapsight_lvgl_focused_in(top) : nullptr;
+  if (!f) {
+    lv_obj_t* scr = lv_display_get_screen_active(disp);
+    f = scr ? tapsight_lvgl_focused_in(scr) : nullptr;
+  }
+  if (!f) {
+    lv_group_t* g = lv_group_get_default();
+    f = g ? lv_group_get_focused(g) : nullptr;
+  }
+  return f;
+}
+
+// A Unicode character as LVGL's encoded text uses it (UTF-8 bytes in memory order).
+inline uint32_t tapsight_lvgl_encode(uint32_t c) {
+#if LV_TXT_ENC == LV_TXT_ENC_UTF8
+  if (c < 0x80) return c;
+  uint8_t b[4] = {0, 0, 0, 0};
+  if (c < 0x800) {
+    b[0] = (uint8_t)(0xC0 | (c >> 6));
+    b[1] = (uint8_t)(0x80 | (c & 0x3F));
+  } else if (c < 0x10000) {
+    b[0] = (uint8_t)(0xE0 | (c >> 12));
+    b[1] = (uint8_t)(0x80 | ((c >> 6) & 0x3F));
+    b[2] = (uint8_t)(0x80 | (c & 0x3F));
+  } else {
+    b[0] = (uint8_t)(0xF0 | (c >> 18));
+    b[1] = (uint8_t)(0x80 | ((c >> 12) & 0x3F));
+    b[2] = (uint8_t)(0x80 | ((c >> 6) & 0x3F));
+    b[3] = (uint8_t)(0x80 | (c & 0x3F));
+  }
+  uint32_t v;
+  memcpy(&v, b, 4);
+  return v;
+#else
+  return c < 256 ? c : '?';
+#endif
+}
+
+// Hands the host's text to the focused object as key events, the way a
+// keyboard input device would.
+inline void tapsight_lvgl_key_timer(lv_timer_t* t) {
+  lv_display_t* disp = (lv_display_t*)lv_timer_get_user_data(t);
+  if (!disp) disp = lv_display_get_default();
+  while (disp && Tapsight.core().keyPending()) {
+    lv_obj_t* target = tapsight_lvgl_key_target(disp);
+    if (!target) {
+      Tapsight.keyFailed();
+      return;
+    }
+    uint32_t c;
+    if (!Tapsight.key(&c)) return;
+    lv_group_t* g = lv_obj_get_group(target);
+    if (g && c == tapsight::kKeyNext) {
+      lv_group_focus_next(g);
+    } else if (g && c == tapsight::kKeyPrev) {
+      lv_group_focus_prev(g);
+    } else {
+      uint32_t v = tapsight_lvgl_encode(c);
+      lv_obj_send_event(target, LV_EVENT_KEY, &v);
+    }
+  }
+}
+
+inline void tapsight_lvgl_display_deleted(lv_event_t* e) {
+  lv_timer_delete((lv_timer_t*)lv_event_get_user_data(e));
+}
+#endif
+
 // Adds a second pointer input that only the host drives, next to the real
 // touch screen, and turns touch injection on. It also lets the host list the
-// objects on screen, so an agent can tap a button by its label. Returns the
-// new input device.
+// objects on screen, so an agent can tap a button by its label, and types the
+// host's text into the focused field. Returns the new input device.
 inline lv_indev_t* tapsight_lvgl_add_touch(lv_display_t* disp) {
 #ifdef TAPSIGHT_ENABLE
   lv_indev_t* indev = lv_indev_create();
@@ -249,6 +336,9 @@ inline lv_indev_t* tapsight_lvgl_add_touch(lv_display_t* disp) {
   if (disp) lv_indev_set_display(indev, disp);
   Tapsight.enableTouch(true);
   Tapsight.setUiWalker(tapsight_lvgl_ui_walker, disp);
+  lv_timer_t* keys = lv_timer_create(tapsight_lvgl_key_timer, 10, disp);
+  if (disp) lv_display_add_event_cb(disp, tapsight_lvgl_display_deleted, LV_EVENT_DELETE, keys);
+  Tapsight.enableText(true);
   return indev;
 #else
   (void)disp;

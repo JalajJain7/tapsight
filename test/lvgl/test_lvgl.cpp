@@ -3,6 +3,7 @@
 // display rotation.
 // SPDX-License-Identifier: MIT
 #include <stdio.h>
+#include <string.h>
 
 #include <string>
 #include <vector>
@@ -165,7 +166,22 @@ static const Obj* findObj(const std::vector<Obj>& v, const char* kind, const cha
   return nullptr;
 }
 
-static int clicks = 0, clicks2 = 0;
+// Types text the way the laptop does; returns the ACK status (-1: none).
+static int type(MemStream& s, const std::string& t) {
+  std::vector<uint8_t> p = {4, 0};
+  p.insert(p.end(), t.begin(), t.end());
+  auto b = packet(kText, p);
+  s.toDevice.insert(s.toDevice.end(), b.begin(), b.end());
+  for (int i = 0; i < 200; i++) {
+    run(5);
+    for (auto& k : take(s))
+      if (k.type == kAck) return k.p[2];
+  }
+  return -1;
+}
+
+static int clicks = 0, clicks2 = 0, ready = 0;
+static void onReady(lv_event_t*) { ready++; }
 static void onClick(lv_event_t*) { clicks++; }
 static void onClick2(lv_event_t*) { clicks2++; }
 
@@ -209,6 +225,11 @@ static void scenario(lv_display_rotation_t rot, int physW, int physH) {
   lv_checkbox_set_text(cb, "Wi-Fi");
   lv_obj_set_pos(cb, 20, H / 2 + 30);
   lv_obj_add_state(cb, LV_STATE_CHECKED);
+  lv_obj_t* ta = lv_textarea_create(scr);
+  lv_textarea_set_one_line(ta, true);
+  lv_obj_set_size(ta, 100, 40);
+  lv_obj_set_pos(ta, W - 110, 20);
+  lv_obj_add_event_cb(ta, onReady, LV_EVENT_READY, nullptr);
   lv_obj_t* hid = lv_obj_create(scr);
   lv_obj_add_flag(hid, LV_OBJ_FLAG_HIDDEN);
   lv_label_set_text(lv_label_create(hid), "Inside hidden");
@@ -254,6 +275,18 @@ static void scenario(lv_display_rotation_t rot, int physW, int physH) {
   if (next) CHECK(tap(*io, next->x + next->w / 2, next->y + next->h / 2));
   run(100);
   CHECK(clicks2 == 2);
+
+  // typing: the textarea gets the text once tapped
+  ready = 0;
+  CHECK(tap(*io, W - 60, 40));
+  run(50);
+  CHECK(type(*io, "Wi\xc3\xa9\b-Fi \xe2\x82\xac") == kOk);  // e acute, Backspace, euro sign
+  CHECK(strcmp(lv_textarea_get_text(ta), "Wi-Fi \xe2\x82\xac") == 0);
+  CHECK(type(*io, "\b\b\n") == kOk);  // Backspace twice, Enter
+  CHECK(strcmp(lv_textarea_get_text(ta), "Wi-Fi") == 0 && ready == 1);
+  objs = objects(*io, &ok);
+  const Obj* field = findObj(objs, "textarea", "Wi-Fi");
+  CHECK(field && (field->flags & kUiFocused));
   printf("%d-bit, rotation %d (%dx%d logical): clicks %d and %d\n", LV_COLOR_DEPTH, (int)rot * 90, W, H, clicks, clicks2);
   lv_display_delete(disp);
 }

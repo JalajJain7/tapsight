@@ -106,6 +106,13 @@ def test_mcp_tools(sim_port):
         assert {"screen_objects", "tap_text"} <= names
         tree = str(await server.call_tool("screen_objects", {}))
         assert "Tap me" in tree and "Taps: 1" in tree
+        part = await server.call_tool("screenshot", {"x": 60, "y": 100, "width": 20, "height": 10})
+        pblocks = getattr(part, "content", None) or (part[0] if isinstance(part, tuple) else part)
+        pimg = [b for b in pblocks if getattr(b, "type", "") == "image"][0]
+        assert decode_png_rgb(base64.b64decode(pimg.data))[:2] == (20, 10)
+        await server.call_tool("tap", {"x": 100, "y": 215})
+        assert "typed 2" in str(await server.call_tool("type_text", {"text": "ok"}))
+        assert "textarea 'ok'" in str(await server.call_tool("screen_objects", {}))
         done = str(await server.call_tool("tap_text", {"text": "Tap me"}))
         assert "tapped button" in done
         assert "Taps: 2" in str(await server.call_tool("screen_objects", {}))
@@ -275,7 +282,7 @@ def test_objects_and_tap_text(sim_port):
     with Device(sim_port) as d:
         assert d.hello().can_list
         objs = d.objects()
-        assert [o.kind for o in objs] == ["screen", "button", "label", "label", "button"]
+        assert [o.kind for o in objs] == ["screen", "button", "label", "label", "button", "textarea"]
         btn = objs[1]
         assert (btn.text, btn.x, btn.y, btn.w, btn.h, btn.clickable) == ("Tap me", 60, 100, 120, 60, True)
         assert objs[2].parent == 1 and objs[1].parent == 0
@@ -306,3 +313,50 @@ def test_tree_and_tap_text_commands(sim_port, capsys):
     assert "tapped button 'Tap me' at 120,130" in capsys.readouterr().out
     assert main(["tree", "-p", sim_port, "--json"]) == 0
     assert '"text": "Taps: 1"' in capsys.readouterr().out
+
+
+def test_type_text(sim_port):
+    with Device(sim_port) as d:
+        assert d.hello().can_type
+        with pytest.raises(TapsightError, match="tap the text field first"):
+            d.type_text("hi")
+        d.tap(100, 215)
+        d.type_text("Wi-Fi caf\u00e9 \u20ac" + "x" * 70)  # more than one packet
+        assert d.find("Wi-Fi", kind="textarea")[0].text == "Wi-Fi caf\u00e9 \u20ac" + "x" * 70
+        d.press_key("backspace", 72)
+        assert d.find("Wi-Fi", kind="textarea")[0].text == "Wi-Fi caf\u00e9"
+        with pytest.raises(TapsightError, match="unknown key"):
+            d.press_key("f13")
+        d.press_key("enter")  # the field lets go of focus
+        with pytest.raises(TapsightError, match="tap the text field first"):
+            d.type_text("more")
+
+
+def test_region_screenshot(sim_port):
+    with Device(sim_port) as d:
+        full = d.screenshot()
+        part = d.screenshot(region=(50, 90, 40, 30))
+        assert (part.width, part.height, part.x, part.y) == (40, 30, 50, 90)
+        assert list(part.pixels) == list(full.crop(50, 90, 40, 30).pixels)
+        edge = d.screenshot(region=(230, 270, 50, 50))  # clipped at the corner
+        assert (edge.width, edge.height) == (10, 10)
+        # a later whole picture still sends only changed rows
+        again = d.screenshot()
+        assert again.rows_sent == 0 and again.same_as(full)
+        with pytest.raises(TapsightError):
+            d.screenshot(region=(0, 0, 0, 10))
+
+
+def test_type_and_region_commands(sim_port, tmp_path, capsys):
+    from tapsight.cli import main
+    from tapsight.png import decode_png_rgb
+
+    out = tmp_path / "part.png"
+    assert main(["shot", "-p", sim_port, str(out), "--region", "60,100,20,10"]) == 0
+    w, h, _ = decode_png_rgb(out.read_bytes())
+    assert (w, h) == (20, 10)
+    assert main(["tap", "-p", sim_port, "100", "215"]) == 0
+    assert main(["type", "-p", sim_port, "hello", "--key", "backspace"]) == 0
+    capsys.readouterr()
+    assert main(["tree", "-p", sim_port]) == 0
+    assert "textarea 'hell'" in capsys.readouterr().out

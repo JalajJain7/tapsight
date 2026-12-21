@@ -23,6 +23,7 @@ TOUCH = 0x03
 PING = 0x04
 BUTTON = 0x05
 UI = 0x06
+TEXT = 0x07
 # device -> host
 INFO = 0x81
 SHOT_BEGIN = 0x82
@@ -46,6 +47,9 @@ CAP_SHOT = 1
 CAP_TOUCH = 2
 CAP_BUTTONS = 4
 CAP_UI = 8
+CAP_TEXT = 16
+
+TEXT_CHUNK = 60  # bytes of UTF-8 per TEXT packet (the device takes 64-byte packets)
 
 # flags on each object in UI_ITEMS
 UI_HIDDEN = 1
@@ -60,7 +64,8 @@ STATUS = {
     2: "not supported by this firmware",
     3: "bad request",
     4: "no frame drawn yet (the firmware hasn't passed any drawn area to Tapsight.area(): is the flush hook in place?)",
-    5: "the app never read the injected touch",
+    5: "the app never read the injected touch or keys",
+    6: "nothing on screen has focus to type into; tap the text field first",
 }
 
 
@@ -233,6 +238,11 @@ class Info:
     @property
     def can_touch(self) -> bool:
         return bool(self.caps & CAP_TOUCH)
+
+    @property
+    def can_type(self) -> bool:
+        """The firmware takes typed text."""
+        return bool(self.caps & CAP_TEXT)
 
     @property
     def can_list(self) -> bool:

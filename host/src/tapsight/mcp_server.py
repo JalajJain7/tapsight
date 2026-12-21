@@ -1,8 +1,8 @@
 """MCP server: gives a coding agent the screen.
 
-Tools: device_info, screenshot, screen_objects, tap, tap_text, long_press,
-swipe, press_button, wait_until_still, save_golden, compare, device_log and
-disconnect (before flashing).
+Tools: device_info, screenshot (whole screen or a part), screen_objects, tap,
+tap_text, type_text, long_press, swipe, press_button, wait_until_still,
+save_golden, compare, device_log and disconnect (before flashing).
 
     claude mcp add tapsight -- uvx --from "tapsight[mcp]" tapsight mcp
 
@@ -74,7 +74,7 @@ def build_server(
 
         def f(d: Device) -> str:
             i = d.hello()
-            caps = [n for n, ok in (("screenshot", i.can_shoot), ("touch", i.can_touch), ("screen_objects and tap_text", i.can_list)) if ok]
+            caps = [n for n, ok in (("screenshot", i.can_shoot), ("touch", i.can_touch), ("screen_objects and tap_text", i.can_list), ("type_text", i.can_type)) if ok]
             return (
                 f"board: {i.board or '-'}\nfirmware: {i.firmware or '-'}\nscreen: {i.width} x {i.height} pixels\n"
                 f"supports: {', '.join(caps) or 'nothing'}\nfree heap: {i.free_heap} bytes, PSRAM: {i.free_psram} bytes\n"
@@ -86,8 +86,12 @@ def build_server(
         return run(f)
 
     @server.tool()
-    def screenshot() -> Image:
-        """Takes a picture of the real device screen (what the firmware drew) and returns it as PNG."""
+    def screenshot(x: int = 0, y: int = 0, width: int = 0, height: int = 0) -> Image:
+        """Takes a picture of the real device screen (what the firmware drew) and returns it as PNG.
+        Give width and height (and x, y for the top-left corner) to get only that part of the
+        screen, which is quicker on big screens and enough to check one widget."""
+        if width > 0 and height > 0:
+            return run(lambda d: Image(data=d.screenshot(region=(x, y, width, height)).png(), format="png"))
         return run(lambda d: Image(data=d.screenshot().png(), format="png"))
 
     @server.tool()
@@ -115,6 +119,14 @@ def build_server(
         o = run(lambda d: d.tap_text(text, kind=kind or None))
         x, y = o.center
         return f"tapped {o.kind} {o.text!r} at ({x}, {y})"
+
+    @server.tool()
+    def type_text(text: str, enter: bool = False) -> str:
+        """Types text into the field that has focus on the device: tap the text field first
+        (tap or tap_text). Set enter to press Enter afterwards. Inside text, "\\b" is Backspace
+        and "\\t" moves to the next field."""
+        run(lambda d: d.type_text(text + ("\n" if enter else "")))
+        return f"typed {len(text)} character(s)" + (" and pressed Enter" if enter else "")
 
     @server.tool()
     def long_press(x: int, y: int, ms: int = 800) -> str:
