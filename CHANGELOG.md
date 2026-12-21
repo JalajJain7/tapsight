@@ -77,6 +77,7 @@ reports.
 - Tests: device core unit tests and a simulated board, so the host is tested
   end to end without hardware.
 
-[Unreleased]: https://github.com/JalajJain7/tapsight/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/JalajJain7/tapsight/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/JalajJain7/tapsight/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/JalajJain7/tapsight/compare/v0.1.0-alpha.1...v0.1.0
 [0.1.0-alpha.1]: https://github.com/JalajJain7/tapsight/commits/v0.1.0-alpha.1
