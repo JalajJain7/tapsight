@@ -1,6 +1,7 @@
 # tapsight
 
 [![CI](https://github.com/JalajJain7/tapsight/actions/workflows/ci.yml/badge.svg)](https://github.com/JalajJain7/tapsight/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/tapsight.svg)](https://pypi.org/project/tapsight/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Let your coding agent see and tap a real ESP32 screen.
@@ -94,16 +95,18 @@ pixels to the panel, or give `Tapsight.setRowReader()` a function that reads
 rows from your own frame buffer or sprite (`setSwapBytes(true)` for LovyanGFX
 sprites). Read `Tapsight.pointer(&x, &y)` from your input code to get taps.
 
-**3. On the laptop** (from this repo until it is on PyPI):
+**3. On the laptop:**
 
 ```sh
-pip install -e "./host[mcp]"
+pip install "tapsight[mcp]"
 tapsight info
 tapsight shot screen.png
 tapsight tap 120 200
 tapsight swipe 200 140 20 140
-claude mcp add tapsight -- tapsight mcp --port /dev/cu.usbmodem101
+claude mcp add tapsight -- tapsight mcp
 ```
+
+Or without installing anything first: `claude mcp add tapsight -- uvx --from "tapsight[mcp]" tapsight mcp`.
 
 The MCP server gives the agent `device_info`, `screenshot`, `tap`,
 `long_press`, `swipe`, `press_button`, `wait_until_still`, `save_golden`,

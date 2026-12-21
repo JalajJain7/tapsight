@@ -15,6 +15,7 @@ All notable changes to this project are listed here. The format follows
   built in CI with ESP-IDF 5.1, 5.2 and 5.3 for the ESP32 and ESP32-S3, plus a release
   build checked to hold no tapsight.
 - Demo GIF at the top of the README, from a real run on the board.
+- The host package is on PyPI: `pip install "tapsight[mcp]"` (0.1.0, published Dec 21).
 
 ## [0.1.0] - 2026-12-20
 
