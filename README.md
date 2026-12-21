@@ -81,7 +81,7 @@ void setup() {
   // ... lv_init(), display and input setup ...
   Tapsight.begin(Serial, 240, 280, "my-board", "1.0.0");
   Tapsight.useShadowBuffer();         // a copy of the screen, in PSRAM if present
-  tapsight_lvgl_add_touch(display);   // taps from the laptop
+  tapsight_lvgl_add_touch(display);   // taps from the laptop, and the list of objects
 }
 
 void loop() {
@@ -102,6 +102,7 @@ pip install "tapsight[mcp]"
 tapsight info
 tapsight shot screen.png
 tapsight tap 120 200
+tapsight tap-text "Settings"         # LVGL: tap the button that says Settings
 tapsight swipe 200 140 20 140
 claude mcp add tapsight -- tapsight mcp
 ```
@@ -109,7 +110,8 @@ claude mcp add tapsight -- tapsight mcp
 Or without installing anything first: `claude mcp add tapsight -- uvx --from "tapsight[mcp]" tapsight mcp`.
 
 The MCP server gives the agent `device_info`, `screenshot`, `tap`,
-`long_press`, `swipe`, `press_button`, `wait_until_still`, `save_golden`,
+`screen_objects` and `tap_text` (LVGL apps: what's on screen as text, and
+tapping a button by its label), `long_press`, `swipe`, `press_button`, `wait_until_still`, `save_golden`,
 `compare` (with a diff picture), `device_log` (the firmware's own log lines,
 crash reports included) and `disconnect`, which frees the port so the
 agent can flash; the next call reconnects. Leave out `--port` and it finds the
@@ -122,6 +124,7 @@ tapsight view                     # the screen in a browser tab: click to tap, d
 tapsight golden home              # save the screen as tests/screens/home.png
 tapsight compare home --diff d.png
 tapsight button 0                 # press a physical button the firmware exposes
+tapsight tree                     # LVGL: every object on screen with its text and position
 tapsight record demo.png -s 10    # 10 seconds of the screen as an animated PNG
 tapsight doctor                   # can't connect? this says what to change
 ```
@@ -187,8 +190,8 @@ pixels you draw and a serial port. Please open an issue with what you tried.
 
 ## Roadmap
 
-0.3 lets the agent find and tap things by their label, type text and run
-whole UI flows; 0.4 adds more boards; 0.5 adds Wi-Fi. See
+0.3 lets the agent find and tap things by their label (done on main), type
+text and run whole UI flows; 0.4 adds more boards; 0.5 adds Wi-Fi. See
 [ROADMAP.md](ROADMAP.md), and pick an issue marked **good first issue** to
 start.
 

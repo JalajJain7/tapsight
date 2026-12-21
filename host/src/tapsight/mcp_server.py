@@ -1,8 +1,8 @@
 """MCP server: gives a coding agent the screen.
 
-Tools: device_info, screenshot, tap, long_press, swipe, press_button,
-wait_until_still, save_golden, compare, device_log and disconnect (before
-flashing).
+Tools: device_info, screenshot, screen_objects, tap, tap_text, long_press,
+swipe, press_button, wait_until_still, save_golden, compare, device_log and
+disconnect (before flashing).
 
     claude mcp add tapsight -- uvx --from "tapsight[mcp]" tapsight mcp
 
@@ -74,7 +74,7 @@ def build_server(
 
         def f(d: Device) -> str:
             i = d.hello()
-            caps = [n for n, ok in (("screenshot", i.can_shoot), ("touch", i.can_touch)) if ok]
+            caps = [n for n, ok in (("screenshot", i.can_shoot), ("touch", i.can_touch), ("screen_objects and tap_text", i.can_list)) if ok]
             return (
                 f"board: {i.board or '-'}\nfirmware: {i.firmware or '-'}\nscreen: {i.width} x {i.height} pixels\n"
                 f"supports: {', '.join(caps) or 'nothing'}\nfree heap: {i.free_heap} bytes, PSRAM: {i.free_psram} bytes\n"
@@ -95,6 +95,26 @@ def build_server(
         """Taps the screen at (x, y) in screen pixels. Take a screenshot afterwards to see the result."""
         run(lambda d: d.tap(x, y))
         return f"tapped ({x}, {y})"
+
+    @server.tool()
+    def screen_objects() -> str:
+        """Lists what is on screen (buttons, labels, checkboxes, sliders...) with each
+        one's text, position and state, as an indented tree. Cheaper than a screenshot
+        when you only need to know what's there. Needs an LVGL app (or firmware that
+        registers an object walker)."""
+        from .cli import format_tree
+
+        objs = run(lambda d: d.objects())
+        return "\n".join(format_tree(objs)) or "nothing on screen"
+
+    @server.tool()
+    def tap_text(text: str, kind: str = "") -> str:
+        """Taps the object that shows this text, e.g. a button labelled "Settings".
+        Exact text wins, then the same text in any case, then text that contains it.
+        kind narrows it to one kind of object, e.g. "button" or "checkbox"."""
+        o = run(lambda d: d.tap_text(text, kind=kind or None))
+        x, y = o.center
+        return f"tapped {o.kind} {o.text!r} at ({x}, {y})"
 
     @server.tool()
     def long_press(x: int, y: int, ms: int = 800) -> str:

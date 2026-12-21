@@ -39,7 +39,7 @@ def cmd_info(args: argparse.Namespace) -> int:
         print("board:     %s" % (i.board or "-"))
         print("firmware:  %s" % (i.firmware or "-"))
         print("screen:    %d x %d, RGB565" % (i.width, i.height))
-        print("can do:    %s" % (", ".join(n for n, ok in (("screenshot", i.can_shoot), ("touch", i.can_touch), ("buttons", i.buttons > 0)) if ok) or "nothing yet"))
+        print("can do:    %s" % (", ".join(n for n, ok in (("screenshot", i.can_shoot), ("touch", i.can_touch), ("buttons", i.buttons > 0), ("list objects", i.can_list)) if ok) or "nothing yet"))
         print("buttons:   %d" % i.buttons)
         if i.fps:
             print("frames:    %.1f per second" % i.fps)
@@ -64,6 +64,38 @@ def cmd_shot(args: argparse.Namespace) -> int:
 def cmd_tap(args: argparse.Namespace) -> int:
     with _device(args) as d:
         d.tap(args.x, args.y, args.ms)
+    return 0
+
+
+def format_tree(objs) -> List[str]:
+    lines = []
+    for o in objs:
+        marks = [n for n in ("checked", "disabled", "focused", "hidden") if getattr(o, n)]
+        text = (" %r" % o.text) if o.text else ""
+        lines.append(
+            "%s%s%s  at %d,%d size %dx%d%s"
+            % ("  " * o.depth, o.kind, text, o.x, o.y, o.w, o.h, (" [" + ", ".join(marks) + "]") if marks else "")
+        )
+    return lines
+
+
+def cmd_tree(args: argparse.Namespace) -> int:
+    with _device(args) as d:
+        objs = d.objects(visible_only=not args.all)
+    if args.json:
+        import json
+
+        print(json.dumps([o.to_dict() for o in objs], indent=1, ensure_ascii=False))
+    else:
+        for line in format_tree(objs):
+            print(line)
+    return 0
+
+
+def cmd_tap_text(args: argparse.Namespace) -> int:
+    with _device(args) as d:
+        o = d.tap_text(args.text, kind=args.kind, nth=args.nth, duration_ms=args.ms)
+        print("tapped %s %r at %d,%d" % (o.kind, o.text, *o.center))
     return 0
 
 
@@ -163,6 +195,18 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("y", type=int)
     t.add_argument("--ms", type=int, default=0, help="how long the finger stays down (default 80)")
     t.set_defaults(fn=cmd_tap)
+
+    tt = sub.add_parser("tap-text", parents=[common], help="tap the button (or other object) that shows this text")
+    tt.add_argument("text")
+    tt.add_argument("--kind", help="only objects of this kind, e.g. button or checkbox")
+    tt.add_argument("--nth", type=int, default=0, help="which match when several show the text (0 = best)")
+    tt.add_argument("--ms", type=int, default=0, help="how long the finger stays down (default 80)")
+    tt.set_defaults(fn=cmd_tap_text)
+
+    tr = sub.add_parser("tree", parents=[common], help="list the objects on screen with their text and position")
+    tr.add_argument("--json", action="store_true", help="print JSON")
+    tr.add_argument("--all", action="store_true", help="include hidden objects")
+    tr.set_defaults(fn=cmd_tree)
 
     lp = sub.add_parser("long-press", parents=[common], help="press and hold a point")
     lp.add_argument("x", type=int)

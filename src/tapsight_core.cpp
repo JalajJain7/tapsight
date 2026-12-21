@@ -178,7 +178,7 @@ void Core::sendInfo() {
   put16(p + o, (uint16_t)h_);
   o += 2;
   p[o++] = 1;  // pixel format: RGB565
-  p[o++] = (uint8_t)(((reader_ || shadow_) ? kCapShot : 0) | (touchOn_ ? kCapTouch : 0) | (buttons_ ? kCapButtons : 0));
+  p[o++] = (uint8_t)(((reader_ || shadow_) ? kCapShot : 0) | (touchOn_ ? kCapTouch : 0) | (buttons_ ? kCapButtons : 0) | (uiFn_ ? kCapUi : 0));
   put32(p + o, info.freeHeap);
   o += 4;
   put32(p + o, info.freePsram);
@@ -296,6 +296,76 @@ void Core::sendShot(uint16_t id, uint8_t flags, uint16_t base, bool hasBase) {
   sendPacket(kShotEnd, p, sizeof p);
 }
 
+namespace {
+// Packs objects into kUiItems packets: u16 id, u8 count, then per object
+// u8 depth, u8 flags, i16 x, i16 y, u16 w, u16 h, u8 n + kind, u8 n + text.
+class PacketSink : public UiSink {
+ public:
+  PacketSink(Core* core, uint8_t* payload, uint16_t id) : core_(core), p_(payload), id_(id) {}
+  bool add(const UiObject& o) override {
+    if (total_ >= kUiMaxObjects) return false;
+    const char* kind = o.kind ? o.kind : "";
+    const char* text = o.text ? o.text : "";
+    size_t kl = strlen(kind), tl = strlen(text);
+    if (kl > 24) kl = 24;
+    if (tl > kUiTextMax) {
+      tl = kUiTextMax;
+      while (tl && ((uint8_t)text[tl] & 0xC0) == 0x80) tl--;  // don't cut a UTF-8 character
+    }
+    const size_t need = 12 + kl + tl;
+    if (used_ + need > kMaxPayload || count_ == 255) flush();
+    uint8_t* q = p_ + used_;
+    q[0] = o.depth;
+    q[1] = o.flags;
+    q[2] = (uint8_t)o.x;
+    q[3] = (uint8_t)((uint16_t)o.x >> 8);
+    q[4] = (uint8_t)o.y;
+    q[5] = (uint8_t)((uint16_t)o.y >> 8);
+    q[6] = (uint8_t)o.w;
+    q[7] = (uint8_t)(o.w >> 8);
+    q[8] = (uint8_t)o.h;
+    q[9] = (uint8_t)(o.h >> 8);
+    q[10] = (uint8_t)kl;
+    memcpy(q + 11, kind, kl);
+    q[11 + kl] = (uint8_t)tl;
+    memcpy(q + 12 + kl, text, tl);
+    used_ += need;
+    count_++;
+    total_++;
+    return total_ < kUiMaxObjects;
+  }
+  void flush() {
+    if (!count_) return;
+    p_[0] = (uint8_t)id_;
+    p_[1] = (uint8_t)(id_ >> 8);
+    p_[2] = count_;
+    core_->sendPacket(kUiItems, p_, used_);
+    used_ = 3;
+    count_ = 0;
+  }
+
+ private:
+  Core* core_;
+  uint8_t* p_;
+  uint16_t id_;
+  size_t used_ = 3;
+  uint8_t count_ = 0;
+  uint16_t total_ = 0;
+};
+}  // namespace
+
+void Core::sendUi(uint16_t id) {
+  if (!uiFn_) {
+    sendAck(id, kUnsupported);
+    return;
+  }
+  // The walk writes straight into the packet buffer; packets go out as it fills.
+  PacketSink sink(this, scratch_ + kHeaderSize, id);
+  uiFn_(uiCtx_, sink);
+  sink.flush();
+  sendAck(id, kOk);
+}
+
 void Core::handle(uint8_t type, const uint8_t* p, size_t n, uint32_t nowMs) {
   switch (type) {
     case kHello:
@@ -303,6 +373,13 @@ void Core::handle(uint8_t type, const uint8_t* p, size_t n, uint32_t nowMs) {
       break;
     case kPing:
       sendPacket(kPong, p, n);
+      break;
+    case kUi:
+      if (n < 2) {
+        sendAck(0, kBadRequest);
+        break;
+      }
+      sendUi(get16(p));
       break;
     case kShot:
       if (n < 3) {

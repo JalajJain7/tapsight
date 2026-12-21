@@ -8,6 +8,8 @@
 //   button      x 60-179, y 100-159: red, green, blue as taps go 0, 1, 2, ...
 //   bottom bar  y 260-279:  yellow after a long press, else background
 //   button 0 (a physical key) sets the taps back to 0
+//   objects (tapsight tree): button "Tap me" over the button area, label
+//   "Taps: N", a disabled button "Off" and a hidden label "Secret"
 // It also prints log lines on the same port, like real firmware.
 //
 // SPDX-License-Identifier: MIT
@@ -72,6 +74,30 @@ static void draw(std::vector<uint16_t>& fb) {
     }
 }
 
+// What tapsight tree shows: the screen, the button and its label, a counter,
+// a disabled button and a hidden label.
+static void walkUi(void*, UiSink& sink) {
+  char count[24];
+  snprintf(count, sizeof count, "Taps: %d", taps);
+  UiObject o;
+  o.kind = "screen", o.w = W, o.h = H, o.flags = kUiClickable;
+  if (!sink.add(o)) return;
+  o = UiObject();
+  o.kind = "button", o.text = "Tap me", o.x = 60, o.y = 100, o.w = 120, o.h = 60, o.depth = 1, o.flags = kUiClickable;
+  if (!sink.add(o)) return;
+  o.kind = "label", o.x = 90, o.y = 120, o.w = 60, o.h = 20, o.depth = 2, o.flags = 0;
+  if (!sink.add(o)) return;
+  o = UiObject();
+  o.kind = "label", o.text = count, o.x = 60, o.y = 170, o.w = 80, o.h = 20, o.depth = 1;
+  if (!sink.add(o)) return;
+  o = UiObject();
+  o.kind = "button", o.text = "Off", o.x = 10, o.y = 200, o.w = 40, o.h = 30, o.depth = 1, o.flags = kUiClickable | kUiDisabled;
+  if (!sink.add(o)) return;
+  o = UiObject();
+  o.kind = "label", o.text = "Secret", o.x = 0, o.y = 0, o.w = 50, o.h = 20, o.depth = 1, o.flags = kUiHidden;
+  sink.add(o);
+}
+
 int main() {
   signal(SIGPIPE, SIG_IGN);
   gFd = posix_openpt(O_RDWR | O_NOCTTY);
@@ -101,6 +127,7 @@ int main() {
   core.setRowHashes(hashes);
   core.setTouchEnabled(true);
   core.setButtons(1);
+  core.setUiWalker(walkUi, nullptr);
   core.setMicros(nowUs);
   core.setInfoFiller(
       [](void*, DeviceInfo* i) {

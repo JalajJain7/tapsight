@@ -103,6 +103,13 @@ def test_mcp_tools(sim_port):
         assert (w, h) == (W, H)
         assert tuple(rgb[(120 * W + 100) * 3 : (120 * W + 100) * 3 + 3]) == rgb565_to_rgb(GREEN)
 
+        assert {"screen_objects", "tap_text"} <= names
+        tree = str(await server.call_tool("screen_objects", {}))
+        assert "Tap me" in tree and "Taps: 1" in tree
+        done = str(await server.call_tool("tap_text", {"text": "Tap me"}))
+        assert "tapped button" in done
+        assert "Taps: 2" in str(await server.call_tool("screen_objects", {}))
+
     asyncio.run(go())
 
 
@@ -262,3 +269,40 @@ def test_board_that_just_restarted(booting_sim_port):
         assert list(f.pixels) == expected()
         d.tap(100, 120)
         assert d.screenshot().pixel(100, 120) == GREEN
+
+
+def test_objects_and_tap_text(sim_port):
+    with Device(sim_port) as d:
+        assert d.hello().can_list
+        objs = d.objects()
+        assert [o.kind for o in objs] == ["screen", "button", "label", "label", "button"]
+        btn = objs[1]
+        assert (btn.text, btn.x, btn.y, btn.w, btn.h, btn.clickable) == ("Tap me", 60, 100, 120, 60, True)
+        assert objs[2].parent == 1 and objs[1].parent == 0
+        assert objs[3].text == "Taps: 0"
+        assert objs[4].disabled
+        assert "Secret" in [o.text for o in d.objects(visible_only=False)]
+
+        hit = d.tap_text("tap me")  # any case
+        assert hit.kind == "button" and hit.center == (120, 130)
+        assert d.find("Taps")[0].text == "Taps: 1"
+        assert list(d.screenshot().pixels) == expected(taps=1)
+        d.tap_text("Tap", kind="button")  # part of the text
+        assert d.find("Taps: 2")
+        with pytest.raises(TapsightError, match="disabled"):
+            d.tap_text("Off")
+        with pytest.raises(TapsightError, match="nothing on screen shows 'Secret'"):
+            d.tap_text("Secret")
+
+
+def test_tree_and_tap_text_commands(sim_port, capsys):
+    from tapsight.cli import main
+
+    assert main(["tree", "-p", sim_port]) == 0
+    out = capsys.readouterr().out
+    assert "  button 'Tap me'  at 60,100 size 120x60" in out
+    assert "[disabled]" in out and "Secret" not in out
+    assert main(["tap-text", "-p", sim_port, "Tap me"]) == 0
+    assert "tapped button 'Tap me' at 120,130" in capsys.readouterr().out
+    assert main(["tree", "-p", sim_port, "--json"]) == 0
+    assert '"text": "Taps: 1"' in capsys.readouterr().out

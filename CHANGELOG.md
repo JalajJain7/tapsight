@@ -6,6 +6,20 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Tap by label (issue #13): `tapsight tree` lists the objects on screen with
+  their kind, text, position and state (checked, disabled, focused), and
+  `tapsight tap-text "Settings"` taps the one that shows that text. The MCP
+  server has the same as `screen_objects` and `tap_text`, so an agent can find
+  a button without reading pixel positions off a screenshot. In Python:
+  `Device.objects()`, `find()` and `tap_text()`.
+- LVGL apps get this from `tapsight_lvgl_add_touch()` with no other change:
+  it walks the active screen and the top layer. Other UI code can call
+  `Tapsight.setUiWalker()` and report its own objects.
+- Protocol: new UI (`0x06`) and UI_ITEMS (`0x86`) packets and caps bit 3.
+  Older firmware answers "not supported", and the tools say so.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added

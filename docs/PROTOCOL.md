@@ -28,16 +28,18 @@ and the reader looks for the next `0xA5 0x54`. All numbers are little-endian.
 | `0x03` | TOUCH | u16 id, u8 kind (1 tap, 2 long press, 3 swipe), i16 x1, y1, x2, y2, u16 duration ms (0 = default: 80, 800, 250) |
 | `0x04` | PING | up to 64 bytes, echoed back |
 | `0x05` | BUTTON | u16 id, u8 button index, u16 duration ms (0 = 120) |
+| `0x06` | UI | u16 id: list the objects on screen (0.3) |
 
 ## Device to host
 
 | Type | Name | Payload |
 |---|---|---|
-| `0x81` | INFO | u8 protocol, u16 width, u16 height, u8 pixel format (1 = RGB565), u8 caps (bit 0 screenshot, bit 1 touch, bit 2 buttons), u32 free heap, u32 free PSRAM, u8 length + firmware text, u8 length + board text, u8 button count, u16 frames per second × 10 (0 if the app doesn't report it) |
+| `0x81` | INFO | u8 protocol, u16 width, u16 height, u8 pixel format (1 = RGB565), u8 caps (bit 0 screenshot, bit 1 touch, bit 2 buttons, bit 3 object list), u32 free heap, u32 free PSRAM, u8 length + firmware text, u8 length + board text, u8 button count, u16 frames per second × 10 (0 if the app doesn't report it) |
 | `0x82` | SHOT_BEGIN | u16 id, u16 width, u16 height, u8 encoding (0 raw, 1 run-length), u8 changed-only (1: rows not sent are the same as in picture `base`) |
 | `0x83` | SHOT_ROWS | u16 id, u16 first row, u16 row count, encoded rows |
 | `0x84` | SHOT_END | u16 id, u32 capture time in µs, u32 picture bytes sent, u8 status, u16 rows sent |
 | `0x85` | ACK | u16 id, u8 status |
+| `0x86` | UI_ITEMS | u16 id, u8 count, then per object: u8 depth, u8 flags, i16 x, i16 y, u16 width, u16 height, u8 length + kind text (24 bytes at most), u8 length + text (96 bytes at most, cut at a UTF-8 character boundary) |
 | `0x87` | PONG | the PING payload |
 
 Status: 0 ok, 1 busy (a touch is still playing), 2 not supported by this
@@ -47,7 +49,13 @@ injected touch (no input device attached).
 A SHOT is answered by SHOT_BEGIN, then SHOT_ROWS until every row has been
 sent, then SHOT_END; or by a single ACK when there is nothing to send. A TOUCH
 is answered by ACK when the gesture has finished and the app has seen the
-finger lift. A BUTTON holds the button down for the duration, then answers
+finger lift. A UI is answered by as many UI_ITEMS as the list needs, then an
+ACK (status 2 when the firmware has no object walker). Objects come in
+depth-first order, the screen first at depth 0, so an object's parent is the
+last one before it with a smaller depth. Flags: bit 0 hidden (its children are
+left out), bit 1 checked, bit 2 disabled, bit 3 clickable, bit 4 focused.
+Positions are in screen pixels, the same as for TOUCH. At most 1000 objects
+are sent. A BUTTON holds the button down for the duration, then answers
 30 ms after the release.
 
 Fields may be added to the end of a payload in later versions; readers ignore

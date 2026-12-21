@@ -92,6 +92,10 @@ class TapsightClass : private tapsight::Port {
     if (io_) core_.frameDone(millis());
   }
 
+  // Lets the host list the objects on screen (tapsight_lvgl_add_touch() sets
+  // this for LVGL apps).
+  void setUiWalker(tapsight::UiWalker fn, void* ctx = nullptr) { core_.setUiWalker(fn, ctx); }
+
   // Lets the host send taps and swipes. The app reads them with pointer().
   void enableTouch(bool on = true) { core_.setTouchEnabled(on); }
   // For the app's input code: true while the injected finger is down.
@@ -160,6 +164,7 @@ class TapsightClass {
   void setSwapBytes(bool) {}
   void area(int, int, int, int, const uint16_t*) {}
   void frameDone() {}
+  void setUiWalker(tapsight::UiWalker, void* = nullptr) {}
   void enableTouch(bool = true) {}
   bool pointer(int*, int*) { return false; }
   void setButtons(uint8_t) {}

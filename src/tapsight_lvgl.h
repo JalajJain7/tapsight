@@ -20,6 +20,7 @@
 #pragma once
 
 #include <lvgl.h>
+#include <stdio.h>
 #include <stdlib.h>
 
 #if defined(ARDUINO)
@@ -102,8 +103,144 @@ inline void tapsight_lvgl_read_cb(lv_indev_t* indev, lv_indev_data_t* data) {
   }
 }
 
+// ---- the objects on screen, for tapping by label ---------------------------
+
+inline const char* tapsight_lvgl_kind(const lv_obj_t* o) {
+  const lv_obj_class_t* c = lv_obj_get_class(o);
+#if LV_USE_BUTTON
+  if (c == &lv_button_class) return "button";
+#endif
+#if LV_USE_LABEL
+  if (c == &lv_label_class) return "label";
+#endif
+#if LV_USE_SWITCH
+  if (c == &lv_switch_class) return "switch";
+#endif
+#if LV_USE_CHECKBOX
+  if (c == &lv_checkbox_class) return "checkbox";
+#endif
+#if LV_USE_SLIDER
+  if (c == &lv_slider_class) return "slider";
+#endif
+#if LV_USE_BAR
+  if (c == &lv_bar_class) return "bar";
+#endif
+#if LV_USE_ARC
+  if (c == &lv_arc_class) return "arc";
+#endif
+#if LV_USE_TEXTAREA
+  if (c == &lv_textarea_class) return "textarea";
+#endif
+#if LV_USE_DROPDOWN
+  if (c == &lv_dropdown_class) return "dropdown";
+#endif
+#if LV_USE_ROLLER
+  if (c == &lv_roller_class) return "roller";
+#endif
+#if LV_USE_IMAGE
+  if (c == &lv_image_class) return "image";
+#endif
+  return lv_obj_get_parent(o) ? "object" : "screen";
+}
+
+// What the object shows as text. Buttons take the text of their first label.
+inline const char* tapsight_lvgl_text(lv_obj_t* o, char* buf, size_t n) {
+  const lv_obj_class_t* c = lv_obj_get_class(o);
+  (void)buf;
+  (void)n;
+#if LV_USE_LABEL
+  if (c == &lv_label_class) return lv_label_get_text(o);
+#endif
+#if LV_USE_CHECKBOX
+  if (c == &lv_checkbox_class) return lv_checkbox_get_text(o);
+#endif
+#if LV_USE_TEXTAREA
+  if (c == &lv_textarea_class) return lv_textarea_get_text(o);
+#endif
+#if LV_USE_DROPDOWN
+  if (c == &lv_dropdown_class) {
+    lv_dropdown_get_selected_str(o, buf, (uint32_t)n);
+    return buf;
+  }
+#endif
+#if LV_USE_ROLLER
+  if (c == &lv_roller_class) {
+    lv_roller_get_selected_str(o, buf, (uint32_t)n);
+    return buf;
+  }
+#endif
+#if LV_USE_SLIDER
+  if (c == &lv_slider_class) {
+    snprintf(buf, n, "%d", (int)lv_slider_get_value(o));
+    return buf;
+  }
+#endif
+#if LV_USE_BAR
+  if (c == &lv_bar_class) {
+    snprintf(buf, n, "%d", (int)lv_bar_get_value(o));
+    return buf;
+  }
+#endif
+#if LV_USE_ARC
+  if (c == &lv_arc_class) {
+    snprintf(buf, n, "%d", (int)lv_arc_get_value(o));
+    return buf;
+  }
+#endif
+#if LV_USE_BUTTON && LV_USE_LABEL
+  if (c == &lv_button_class) {
+    const uint32_t kids = lv_obj_get_child_count(o);
+    for (uint32_t i = 0; i < kids; i++) {
+      lv_obj_t* k = lv_obj_get_child(o, (int32_t)i);
+      if (lv_obj_get_class(k) == &lv_label_class) return lv_label_get_text(k);
+    }
+  }
+#endif
+  return "";
+}
+
+inline bool tapsight_lvgl_walk(lv_obj_t* o, uint8_t depth, tapsight::UiSink& sink) {
+  char buf[64];
+  buf[0] = 0;
+  tapsight::UiObject u;
+  lv_area_t a;
+  lv_obj_get_coords(o, &a);
+  u.kind = tapsight_lvgl_kind(o);
+  u.text = tapsight_lvgl_text(o, buf, sizeof buf);
+  u.x = (int16_t)a.x1;
+  u.y = (int16_t)a.y1;
+  u.w = (uint16_t)(a.x2 - a.x1 + 1);
+  u.h = (uint16_t)(a.y2 - a.y1 + 1);
+  u.depth = depth;
+  const bool hidden = lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN);
+  u.flags = (uint8_t)((hidden ? tapsight::kUiHidden : 0) |
+                      (lv_obj_has_state(o, LV_STATE_CHECKED) ? tapsight::kUiChecked : 0) |
+                      (lv_obj_has_state(o, LV_STATE_DISABLED) ? tapsight::kUiDisabled : 0) |
+                      (lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE) ? tapsight::kUiClickable : 0) |
+                      (lv_obj_has_state(o, LV_STATE_FOCUSED) ? tapsight::kUiFocused : 0));
+  if (!sink.add(u)) return false;
+  if (hidden || depth >= 31) return true;  // what a hidden object holds isn't on screen
+  const uint32_t kids = lv_obj_get_child_count(o);
+  for (uint32_t i = 0; i < kids; i++)
+    if (!tapsight_lvgl_walk(lv_obj_get_child(o, (int32_t)i), (uint8_t)(depth + 1), sink)) return false;
+  return true;
+}
+
+// Lists the active screen, then anything on the top layer (pop-ups).
+inline void tapsight_lvgl_ui_walker(void* ctx, tapsight::UiSink& sink) {
+  lv_display_t* disp = (lv_display_t*)ctx;
+  if (!disp) disp = lv_display_get_default();
+  if (!disp) return;
+  lv_obj_t* scr = lv_display_get_screen_active(disp);
+  if (scr && !tapsight_lvgl_walk(scr, 0, sink)) return;
+  lv_obj_t* top = lv_display_get_layer_top(disp);
+  if (top && lv_obj_get_child_count(top)) tapsight_lvgl_walk(top, 0, sink);
+}
+
 // Adds a second pointer input that only the host drives, next to the real
-// touch screen, and turns touch injection on. Returns the new input device.
+// touch screen, and turns touch injection on. It also lets the host list the
+// objects on screen, so an agent can tap a button by its label. Returns the
+// new input device.
 inline lv_indev_t* tapsight_lvgl_add_touch(lv_display_t* disp) {
 #ifdef TAPSIGHT_ENABLE
   lv_indev_t* indev = lv_indev_create();
@@ -111,6 +248,7 @@ inline lv_indev_t* tapsight_lvgl_add_touch(lv_display_t* disp) {
   lv_indev_set_read_cb(indev, tapsight_lvgl_read_cb);
   if (disp) lv_indev_set_display(indev, disp);
   Tapsight.enableTouch(true);
+  Tapsight.setUiWalker(tapsight_lvgl_ui_walker, disp);
   return indev;
 #else
   (void)disp;

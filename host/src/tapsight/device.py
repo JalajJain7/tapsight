@@ -77,6 +77,51 @@ def find_port() -> str:
     raise TapsightError("several serial ports found (%s); pass --port" % ", ".join(ports))
 
 
+def find_objects(objs: List[P.ScreenObject], text: str, kind: Optional[str] = None) -> List[P.ScreenObject]:
+    want = text.casefold()
+    scored = []
+    for o in objs:
+        if kind and o.kind != kind:
+            continue
+        if o.text == text:
+            q = 0
+        elif o.text.casefold() == want:
+            q = 1
+        elif want and want in o.text.casefold():
+            q = 2
+        else:
+            continue
+        scored.append((q, 0 if o.clickable else 1, o.index, o))
+    scored.sort(key=lambda t: t[:3])
+    # a button and its own label show the same text: keep just the button
+    out: List[P.ScreenObject] = []
+    taken = set()
+    for *_, o in scored:
+        if o.parent in taken and o.text == objs_by_index(objs, o.parent).text:
+            continue
+        taken.add(o.index)
+        out.append(o)
+    return out
+
+
+def objs_by_index(objs: List[P.ScreenObject], i: int) -> P.ScreenObject:
+    for o in objs:
+        if o.index == i:
+            return o
+    raise KeyError(i)
+
+
+def clickable_holder(objs: List[P.ScreenObject], o: P.ScreenObject) -> P.ScreenObject:
+    """The object itself if it is clickable, else the nearest one holding it
+    (a label inside a button), not counting the screen. Falls back to the object."""
+    cur: Optional[P.ScreenObject] = o
+    while cur is not None and cur.depth > 0:
+        if cur.clickable:
+            return cur
+        cur = objs_by_index(objs, cur.parent) if cur.parent is not None else None
+    return o
+
+
 class Device:
     """One open connection. Keep it open: on some boards opening the port resets them."""
 
@@ -289,6 +334,72 @@ class Device:
             same = same + 1 if f.same_as(last) else 1
             last = f
         return last
+
+    # -- what's on screen ------------------------------------------------------
+
+    def objects(self, visible_only: bool = True) -> List[P.ScreenObject]:
+        """Lists the objects on screen (buttons, labels, switches...) with their
+        text and position, in depth-first order. Needs firmware that registers
+        an object walker: tapsight_lvgl_add_touch() does it for LVGL apps."""
+        self._ready()
+        rid = self._id()
+        self._send(P.UI, struct.pack("<H", rid))
+        out: List[P.ScreenObject] = []
+
+        def mine(p: P.Packet) -> bool:
+            return p.type in (P.UI_ITEMS, P.ACK) and struct.unpack_from("<H", p.payload)[0] == rid
+
+        while True:
+            p = self._wait(mine)
+            if p.type == P.UI_ITEMS:
+                out.extend(P.parse_ui_items(p.payload))
+                continue
+            if p.payload[2] == 2:
+                raise TapsightError(
+                    "this firmware can't list what's on screen; LVGL apps get it from tapsight_lvgl_add_touch() "
+                    "(tapsight 0.3 or newer), other apps can call Tapsight.setUiWalker()"
+                )
+            if p.payload[2]:
+                raise TapsightError("listing objects failed: " + P.status_text(p.payload[2]))
+            break
+        P.link_objects(out)
+        if visible_only:
+            out = [o for o in out if not o.hidden]
+        return out
+
+    def find(self, text: str, kind: Optional[str] = None, objects: Optional[List[P.ScreenObject]] = None) -> List[P.ScreenObject]:
+        """Objects whose text matches, best first: exact text, then the same text
+        in any case, then text that contains it. Clickable ones come first
+        within each group."""
+        objs = self.objects() if objects is None else objects
+        return find_objects(objs, text, kind)
+
+    def tap_text(self, text: str, kind: Optional[str] = None, nth: int = 0, duration_ms: int = 0) -> P.ScreenObject:
+        """Taps the object that shows `text` (a button's label, a checkbox's
+        text...). Taps the middle of the nearest clickable object holding it.
+        Returns the object it tapped."""
+        objs = self.objects(visible_only=False)
+        shown = [o for o in objs if not o.hidden]
+        hits = find_objects(shown, text, kind)
+        if not hits:
+            names = sorted({o.text for o in shown if o.text})
+            raise TapsightError(
+                "nothing on screen shows %r%s" % (text, "; texts on screen: " + ", ".join(repr(n) for n in names[:20]) if names else "")
+            )
+        if nth >= len(hits):
+            raise TapsightError("only %d object(s) show %r" % (len(hits), text))
+        hit = hits[nth]
+        target = clickable_holder(objs, hit)
+        if target.disabled:
+            raise TapsightError("%r is disabled" % text)
+        # Tap the middle of the text itself: the UI library passes the tap to
+        # whatever clickable object holds it.
+        cx, cy = hit.center
+        if self.info and self.info.width and self.info.height:
+            cx = min(max(cx, 0), self.info.width - 1)
+            cy = min(max(cy, 0), self.info.height - 1)
+        self.tap(cx, cy, duration_ms)
+        return target
 
     def press_button(self, index: int, duration_ms: int = 0) -> None:
         """Presses one of the board's physical buttons, if the firmware exposes it."""

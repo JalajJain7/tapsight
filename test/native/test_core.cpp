@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <string>
 #include <vector>
 
 #include "tapsight_core.h"
@@ -440,7 +441,80 @@ static void testPixels() {
   CHECK(!readMonoRow(&none, 0, row, 4));
 }
 
+static int gUiCount = 300;
+static void walkUi(void*, UiSink& sink) {
+  UiObject screen;
+  screen.kind = "screen";
+  screen.w = 240;
+  screen.h = 280;
+  if (!sink.add(screen)) return;
+  for (int i = 0; i < gUiCount; i++) {
+    UiObject b;
+    b.kind = "button";
+    b.text = i == 0 ? "Tap me \xc3\xa9" : "item";
+    b.x = (int16_t)(i - 5);
+    b.y = (int16_t)i;
+    b.w = 60;
+    b.h = 40;
+    b.depth = 1;
+    b.flags = kUiClickable | (i == 1 ? kUiChecked : 0);
+    if (!sink.add(b)) return;
+  }
+}
+
+static void testUi() {
+  Rig r(240, 280);
+  r.send(kUi, {7, 0});
+  auto ps = parse(r.port.bytes);
+  CHECK(ps.size() == 1 && ps[0].type == kAck && ps[0].payload[2] == kUnsupported);
+  r.port.bytes.clear();
+  r.core.setUiWalker(walkUi, nullptr);
+  r.send(kHello, {1});
+  ps = parse(r.port.bytes);
+  CHECK(ps.size() == 1 && (ps[0].payload[6] & kCapUi));
+  r.port.bytes.clear();
+  r.send(kUi, {8, 0});
+  ps = parse(r.port.bytes);
+  CHECK(ps.size() >= 3);  // 301 objects need two packets, then the ACK
+  int objects = 0;
+  bool sawFirst = false;
+  for (size_t i = 0; i + 1 < ps.size(); i++) {
+    CHECK(ps[i].type == kUiItems && g16(ps[i].payload, 0) == 8);
+    const auto& p = ps[i].payload;
+    size_t o = 3;
+    for (int k = 0; k < p[2]; k++) {
+      const uint8_t depth = p[o], flags = p[o + 1];
+      const int16_t x = (int16_t)g16(p, o + 2);
+      const size_t kl = p[o + 10];
+      std::string kind(p.begin() + o + 11, p.begin() + o + 11 + kl);
+      const size_t tl = p[o + 11 + kl];
+      std::string text(p.begin() + o + 12 + kl, p.begin() + o + 12 + kl + tl);
+      if (objects == 0) CHECK(kind == "screen" && depth == 0 && g16(p, o + 6) == 240);
+      if (objects == 1) {
+        sawFirst = true;
+        CHECK(kind == "button" && text == "Tap me \xc3\xa9" && x == -5 && (flags & kUiClickable) && !(flags & kUiChecked));
+      }
+      if (objects == 2) CHECK(flags & kUiChecked);
+      o += 12 + kl + tl;
+      objects++;
+    }
+    CHECK(o == p.size());
+  }
+  CHECK(sawFirst && objects == 301);
+  CHECK(ps.back().type == kAck && g16(ps.back().payload, 0) == 8 && ps.back().payload[2] == kOk);
+  // capped at kUiMaxObjects
+  gUiCount = 5000;
+  r.port.bytes.clear();
+  r.send(kUi, {9, 0});
+  ps = parse(r.port.bytes);
+  int total = 0;
+  for (auto& k : ps)
+    if (k.type == kUiItems) total += k.payload[2];
+  CHECK(total == kUiMaxObjects);
+}
+
 int main() {
+  testUi();
   testPixels();
   testChangedRows();
   testButtonsAndFps();

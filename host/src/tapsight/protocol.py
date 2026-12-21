@@ -22,12 +22,14 @@ SHOT = 0x02
 TOUCH = 0x03
 PING = 0x04
 BUTTON = 0x05
+UI = 0x06
 # device -> host
 INFO = 0x81
 SHOT_BEGIN = 0x82
 SHOT_ROWS = 0x83
 SHOT_END = 0x84
 ACK = 0x85
+UI_ITEMS = 0x86
 PONG = 0x87
 
 SHOT_RAW = 1
@@ -43,6 +45,14 @@ SWIPE = 3
 CAP_SHOT = 1
 CAP_TOUCH = 2
 CAP_BUTTONS = 4
+CAP_UI = 8
+
+# flags on each object in UI_ITEMS
+UI_HIDDEN = 1
+UI_CHECKED = 2
+UI_DISABLED = 4
+UI_CLICKABLE = 8
+UI_FOCUSED = 16
 
 STATUS = {
     0: "ok",
@@ -224,6 +234,11 @@ class Info:
     def can_touch(self) -> bool:
         return bool(self.caps & CAP_TOUCH)
 
+    @property
+    def can_list(self) -> bool:
+        """The firmware can list the objects on screen (LVGL apps)."""
+        return bool(self.caps & CAP_UI)
+
     @classmethod
     def parse(cls, p: bytes) -> "Info":
         proto, w, h, fmt, caps, heap, psram = struct.unpack_from("<BHHBBII", p, 0)
@@ -236,6 +251,79 @@ class Info:
         if len(p) >= off + 7:
             areas = struct.unpack_from("<I", p, off + 3)[0]
         return cls(proto, w, h, fmt, caps, heap, psram, fw, board, buttons, fps, areas)
+
+
+@dataclass
+class ScreenObject:
+    """One object on screen, as the device's UI library sees it."""
+
+    kind: str  # "button", "label", "checkbox", "slider", ... or "object"
+    text: str  # what it shows; a button takes its label's text; sliders give their value
+    x: int
+    y: int
+    w: int
+    h: int
+    depth: int  # 0 for the screen, 1 for what sits on it, and so on
+    flags: int
+    index: int = 0  # position in the list (depth-first order)
+    parent: Optional[int] = None  # index of the object that holds this one
+
+    @property
+    def hidden(self) -> bool:
+        return bool(self.flags & UI_HIDDEN)
+
+    @property
+    def checked(self) -> bool:
+        return bool(self.flags & UI_CHECKED)
+
+    @property
+    def disabled(self) -> bool:
+        return bool(self.flags & UI_DISABLED)
+
+    @property
+    def clickable(self) -> bool:
+        return bool(self.flags & UI_CLICKABLE)
+
+    @property
+    def focused(self) -> bool:
+        return bool(self.flags & UI_FOCUSED)
+
+    @property
+    def center(self) -> Tuple[int, int]:
+        return self.x + self.w // 2, self.y + self.h // 2
+
+    def to_dict(self) -> dict:
+        d = {"kind": self.kind, "text": self.text, "x": self.x, "y": self.y, "w": self.w, "h": self.h, "depth": self.depth}
+        for name in ("hidden", "checked", "disabled", "clickable", "focused"):
+            if getattr(self, name):
+                d[name] = True
+        return d
+
+
+def parse_ui_items(payload: bytes) -> List[ScreenObject]:
+    """Objects in one UI_ITEMS payload (index and parent are filled in later)."""
+    count = payload[2]
+    off = 3
+    out: List[ScreenObject] = []
+    for _ in range(count):
+        depth, flags, x, y, w, h = struct.unpack_from("<BBhhHH", payload, off)
+        off += 10
+        kind, off = _str(payload, off)
+        text, off = _str(payload, off)
+        out.append(ScreenObject(kind, text, x, y, w, h, depth, flags))
+    return out
+
+
+def link_objects(objs: List[ScreenObject]) -> List[ScreenObject]:
+    """Numbers the objects and works out each one's parent from the depths."""
+    stack: List[int] = []
+    for i, o in enumerate(objs):
+        o.index = i
+        while stack and objs[stack[-1]].depth >= o.depth:
+            stack.pop()
+        o.parent = stack[-1] if stack else None
+        stack.append(i)
+    return objs
 
 
 def touch_payload(req_id: int, kind: int, x1: int, y1: int, x2: int = 0, y2: int = 0, duration_ms: int = 0) -> bytes:

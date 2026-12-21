@@ -29,12 +29,14 @@ enum MsgType : uint8_t {
   kTouch = 0x03,
   kPing = 0x04,
   kButton = 0x05,
+  kUi = 0x06,  // list the objects on screen (labels, buttons, ...)
   // device -> host
   kInfo = 0x81,
   kShotBegin = 0x82,
   kShotRows = 0x83,
   kShotEnd = 0x84,
   kAck = 0x85,
+  kUiItems = 0x86,
   kPong = 0x87,
 };
 
@@ -67,7 +69,42 @@ enum Caps : uint8_t {
   kCapShot = 1 << 0,
   kCapTouch = 1 << 1,
   kCapButtons = 1 << 2,
+  kCapUi = 1 << 3,
 };
+
+// ---- objects on screen ------------------------------------------------------
+
+enum UiFlags : uint8_t {
+  kUiHidden = 1 << 0,
+  kUiChecked = 1 << 1,
+  kUiDisabled = 1 << 2,
+  kUiClickable = 1 << 3,
+  kUiFocused = 1 << 4,
+};
+
+// One object on screen, as the app's UI library sees it. Coordinates are
+// screen pixels, the same ones screenshots and taps use.
+struct UiObject {
+  const char* kind = "";  // "button", "label", "switch", ...
+  const char* text = "";  // what it shows, if anything
+  int16_t x = 0, y = 0;   // top-left corner
+  uint16_t w = 0, h = 0;
+  uint8_t depth = 0;      // 0 for the screen, children one more than their parent
+  uint8_t flags = 0;      // UiFlags
+};
+
+class UiSink {
+ public:
+  virtual ~UiSink() = default;
+  // Returns false once no more objects fit; the walk can stop there.
+  virtual bool add(const UiObject& o) = 0;
+};
+
+// Calls sink.add() for each object, parents before their children.
+typedef void (*UiWalker)(void* ctx, UiSink& sink);
+
+constexpr size_t kUiTextMax = 96;    // bytes of text sent per object
+constexpr uint16_t kUiMaxObjects = 1000;
 
 // CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF). crc16("123456789") == 0x29B1.
 uint16_t crc16(const uint8_t* data, size_t n, uint16_t crc = 0xFFFF);
@@ -127,6 +164,8 @@ class Core {
   void area(int x1, int y1, int x2, int y2, const uint16_t* px);
 
   void setInfoFiller(InfoFiller fn, void* ctx) { infoFn_ = fn; infoCtx_ = ctx; }
+  // Lets the host list the objects on screen (tapsight_lvgl.h sets this).
+  void setUiWalker(UiWalker fn, void* ctx) { uiFn_ = fn; uiCtx_ = ctx; }
   void setMicros(MicrosFn fn) { micros_ = fn; }
   void setTouchEnabled(bool on) { touchOn_ = on; }
   // Physical buttons the host may press (0 = none). The app reads them with
@@ -158,6 +197,7 @@ class Core {
   void sendInfo();
   void sendAck(uint16_t id, uint8_t status);
   void sendShot(uint16_t id, uint8_t flags, uint16_t base, bool hasBase);
+  void sendUi(uint16_t id);
   static uint32_t rowHash(const uint16_t* px, int w);
   bool readRow(int y, uint16_t* out);
 
@@ -175,6 +215,8 @@ class Core {
   uint16_t lastShotId_ = 0;
   bool touchOn_ = false;
   InfoFiller infoFn_ = nullptr;
+  UiWalker uiFn_ = nullptr;
+  void* uiCtx_ = nullptr;
   void* infoCtx_ = nullptr;
   MicrosFn micros_ = nullptr;
 
