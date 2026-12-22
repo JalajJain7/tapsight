@@ -8,6 +8,9 @@
 //   button      x 60-179, y 100-159: red, green, blue as taps go 0, 1, 2, ...
 //   bottom bar  y 260-279:  yellow after a long press, else background
 //   button 0 (a physical key) sets the taps back to 0
+//   objects (tapsight tree): button "Tap me" over the button area, label
+//   "Taps: N", a disabled button "Off", a text field at x 60-179, y 200-229
+//   (tap it, then type) and a hidden label "Secret"
 // It also prints log lines on the same port, like real firmware.
 //
 // SPDX-License-Identifier: MIT
@@ -21,6 +24,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <string>
 #include <vector>
 
 #include "tapsight_core.h"
@@ -58,6 +62,8 @@ static uint32_t nowUs() {
 }
 
 static int taps = 0, swipes = 0;
+static std::string typed;     // what's in the text field
+static bool fieldFocus = false;  // the field was tapped
 static bool longPressed = false;
 
 static void draw(std::vector<uint16_t>& fb) {
@@ -70,6 +76,34 @@ static void draw(std::vector<uint16_t>& fb) {
       if (y >= 260 && longPressed) c = 0xFFE0;
       fb[(size_t)y * W + x] = c;
     }
+}
+
+// What tapsight tree shows: the screen, the button and its label, a counter,
+// a disabled button and a hidden label.
+static void walkUi(void*, UiSink& sink) {
+  char count[24];
+  snprintf(count, sizeof count, "Taps: %d", taps);
+  UiObject o;
+  o.kind = "screen", o.w = W, o.h = H, o.flags = kUiClickable;
+  if (!sink.add(o)) return;
+  o = UiObject();
+  o.kind = "button", o.text = "Tap me", o.x = 60, o.y = 100, o.w = 120, o.h = 60, o.depth = 1, o.flags = kUiClickable;
+  if (!sink.add(o)) return;
+  o.kind = "label", o.x = 90, o.y = 120, o.w = 60, o.h = 20, o.depth = 2, o.flags = 0;
+  if (!sink.add(o)) return;
+  o = UiObject();
+  o.kind = "label", o.text = count, o.x = 60, o.y = 170, o.w = 80, o.h = 20, o.depth = 1;
+  if (!sink.add(o)) return;
+  o = UiObject();
+  o.kind = "button", o.text = "Off", o.x = 10, o.y = 200, o.w = 40, o.h = 30, o.depth = 1, o.flags = kUiClickable | kUiDisabled;
+  if (!sink.add(o)) return;
+  o = UiObject();
+  o.kind = "textarea", o.text = typed.c_str(), o.x = 60, o.y = 200, o.w = 120, o.h = 30, o.depth = 1;
+  o.flags = kUiClickable | (fieldFocus ? kUiFocused : 0);
+  if (!sink.add(o)) return;
+  o = UiObject();
+  o.kind = "label", o.text = "Secret", o.x = 0, o.y = 0, o.w = 50, o.h = 20, o.depth = 1, o.flags = kUiHidden;
+  sink.add(o);
 }
 
 int main() {
@@ -101,6 +135,8 @@ int main() {
   core.setRowHashes(hashes);
   core.setTouchEnabled(true);
   core.setButtons(1);
+  core.setUiWalker(walkUi, nullptr);
+  core.setTextEnabled(true);
   core.setMicros(nowUs);
   core.setInfoFiller(
       [](void*, DeviceInfo* i) {
@@ -158,9 +194,27 @@ int main() {
         } else if (startX >= 60 && startX <= 179 && startY >= 100 && startY <= 159) {
           taps++;
         }
+        fieldFocus = startX >= 60 && startX <= 179 && startY >= 200 && startY <= 229 && now - pressMs < 600;
         dirty = true;
       }
       was = d;
+    }
+    // typed text goes into the field once it has been tapped
+    if (core.keyPending()) {
+      if (!fieldFocus) core.keyFailed();
+      uint32_t c;
+      while (core.key(&c)) {
+        if (c == kKeyBackspace) {
+          while (!typed.empty() && ((uint8_t)typed.back() & 0xC0) == 0x80) typed.pop_back();
+          if (!typed.empty()) typed.pop_back();
+        } else if (c == kKeyEnter) {
+          fieldFocus = false;
+        } else if (c >= 0x20) {  // back to UTF-8
+          if (c < 0x80) typed += (char)c;
+          else if (c < 0x800) typed += (char)(0xC0 | (c >> 6)), typed += (char)(0x80 | (c & 0x3F));
+          else if (c < 0x10000) typed += (char)(0xE0 | (c >> 12)), typed += (char)(0x80 | ((c >> 6) & 0x3F)), typed += (char)(0x80 | (c & 0x3F));
+        }
+      }
     }
     const bool key = core.button(0);
     if (key && !keyWas) {

@@ -115,6 +115,10 @@ class TapsightIdf : private tapsight::Port {
     if (kind_ != Kind::None) core_.frameDone(nowMs());
   }
 
+  // Lets the host list the objects on screen (tapsight_lvgl_add_touch() sets
+  // this for LVGL apps).
+  void setUiWalker(tapsight::UiWalker fn, void* ctx = nullptr) { core_.setUiWalker(fn, ctx); }
+
   // Lets the host send taps and swipes. The app reads them with pointer().
   void enableTouch(bool on = true) { core_.setTouchEnabled(on); }
   // For the app's input code: true while the injected finger is down.
@@ -124,6 +128,14 @@ class TapsightIdf : private tapsight::Port {
   //   bool pressed = gpio_get_level(GPIO_NUM_0) == 0 || Tapsight.button(0);
   void setButtons(uint8_t count) { core_.setButtons(count); }
   bool button(int index) { return kind_ != Kind::None ? core_.button(index) : false; }
+
+  // Text the host types (tapsight type "hello"), one Unicode character at a
+  // time; Enter, Backspace and arrows come as tapsight::kKeyEnter and so on.
+  // tapsight_lvgl_add_touch() turns this on and delivers it for LVGL apps.
+  void enableText(bool on = true) { core_.setTextEnabled(on); }
+  bool key(uint32_t* c) { return kind_ != Kind::None ? core_.key(c) : false; }
+  // Call when the app has nowhere to put the text (nothing focused).
+  void keyFailed() { core_.keyFailed(); }
 
   // Reads host requests and runs touch playback. Call every few milliseconds
   // from the same task that draws the UI. Never blocks.
@@ -223,10 +235,14 @@ class TapsightIdf {
   void setSwapBytes(bool) {}
   void area(int, int, int, int, const uint16_t*) {}
   void frameDone() {}
+  void setUiWalker(tapsight::UiWalker, void* = nullptr) {}
   void enableTouch(bool = true) {}
   bool pointer(int*, int*) { return false; }
   void setButtons(uint8_t) {}
   bool button(int) { return false; }
+  void enableText(bool = true) {}
+  bool key(uint32_t*) { return false; }
+  void keyFailed() {}
   void poll() {}
   bool started() const { return false; }
 };

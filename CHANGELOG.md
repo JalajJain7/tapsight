@@ -9,6 +9,34 @@ All notable changes to this project are listed here. The format follows
 ### Added
 
 - Record GIF and MP4 files with FFmpeg. If it is missing, save an animated PNG instead.
+- Tap by label (issue #13): `tapsight tree` lists the objects on screen with
+  their kind, text, position and state (checked, disabled, focused), and
+  `tapsight tap-text "Settings"` taps the one that shows that text. The MCP
+  server has the same as `screen_objects` and `tap_text`, so an agent can find
+  a button without reading pixel positions off a screenshot. In Python:
+  `Device.objects()`, `find()` and `tap_text()`.
+- LVGL apps get this from `tapsight_lvgl_add_touch()` with no other change:
+  it walks the active screen and the top layer. Other UI code can call
+  `Tapsight.setUiWalker()` and report its own objects.
+- Typing (issue #19): `tapsight type "my-wifi" --enter` types into the field
+  that has focus (tap it first), MCP tool `type_text`, `Device.type_text()` and
+  `press_key()`. LVGL apps get it from `tapsight_lvgl_add_touch()`; the text
+  reaches the focused object as key events, with or without input groups.
+  Other apps call `Tapsight.enableText()` and read `Tapsight.key()`.
+- Part of the screen (issue #18): `tapsight shot part.png --region x,y,w,h`,
+  `screenshot(region=...)` in Python and x, y, width and height on the MCP
+  `screenshot` tool. The device sends only that rectangle; with older firmware
+  the host cuts it from a whole picture.
+- UI flows (issue #17): `tapsight run flows/` runs YAML files of steps (`tap:
+  Settings`, `type`, `key`, `swipe`, `button`, `wait: still`, `see`, `gone`,
+  `expect` against a reference picture, `shot`), prints ok or FAIL per step,
+  writes diff pictures and exits 1 on any failure. `--save-goldens` makes the
+  reference pictures on a first run. The MCP tool `run_flow` takes the same
+  steps. The YAML is read by tapsight itself, so nothing new to install. See
+  docs/FLOWS.md and the example in the LVGL demo.
+- Protocol: new UI (`0x06`), UI_ITEMS (`0x86`) and TEXT (`0x07`) packets, an
+  optional rectangle on SHOT, caps bits 3 and 4 and status 6 (nothing to type
+  into). Older firmware answers "not supported", and the tools say so.
 
 ## [0.2.0] - 2026-12-21
 

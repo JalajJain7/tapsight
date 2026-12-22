@@ -1,0 +1,12 @@
+# A flow for this demo: tapsight run flows/
+# The first time, add --save-goldens to save the reference picture.
+- button: 0              # the BOOT key resets the counter
+- see: Tapped 0
+- tap: Tap me            # the button, found by its label
+- tap: Tap me
+- see: Tapped 2
+- wait: still
+- expect: demo-tapped-2  # compare with tests/screens/demo-tapped-2.png
+  tolerance: 8
+- button: 0
+- see: Tapped 0

@@ -3,7 +3,9 @@
 // display rotation.
 // SPDX-License-Identifier: MIT
 #include <stdio.h>
+#include <string.h>
 
+#include <string>
 #include <vector>
 
 #include <lvgl.h>
@@ -123,7 +125,63 @@ static bool tap(MemStream& s, int x, int y) {
   return false;
 }
 
-static int clicks = 0, clicks2 = 0;
+struct Obj {
+  int depth, flags, x, y, w, h;
+  std::string kind, text;
+};
+
+// Asks for the object list the way the laptop does.
+static std::vector<Obj> objects(MemStream& s, bool* ok) {
+  auto b = packet(kUi, {3, 0});
+  s.toDevice.insert(s.toDevice.end(), b.begin(), b.end());
+  run(10);
+  std::vector<Obj> out;
+  *ok = false;
+  for (auto& k : take(s)) {
+    if (k.type == kAck) *ok = k.p[2] == kOk;
+    if (k.type != kUiItems) continue;
+    size_t o = 3;
+    for (int i = 0; i < k.p[2]; i++) {
+      Obj ob;
+      ob.depth = k.p[o];
+      ob.flags = k.p[o + 1];
+      ob.x = (int16_t)g16(k.p, o + 2);
+      ob.y = (int16_t)g16(k.p, o + 4);
+      ob.w = g16(k.p, o + 6);
+      ob.h = g16(k.p, o + 8);
+      o += 10;
+      ob.kind.assign((const char*)&k.p[o + 1], k.p[o]);
+      o += 1 + k.p[o];
+      ob.text.assign((const char*)&k.p[o + 1], k.p[o]);
+      o += 1 + k.p[o];
+      out.push_back(ob);
+    }
+  }
+  return out;
+}
+
+static const Obj* findObj(const std::vector<Obj>& v, const char* kind, const char* text) {
+  for (auto& o : v)
+    if (o.kind == kind && o.text == text) return &o;
+  return nullptr;
+}
+
+// Types text the way the laptop does; returns the ACK status (-1: none).
+static int type(MemStream& s, const std::string& t) {
+  std::vector<uint8_t> p = {4, 0};
+  p.insert(p.end(), t.begin(), t.end());
+  auto b = packet(kText, p);
+  s.toDevice.insert(s.toDevice.end(), b.begin(), b.end());
+  for (int i = 0; i < 200; i++) {
+    run(5);
+    for (auto& k : take(s))
+      if (k.type == kAck) return k.p[2];
+  }
+  return -1;
+}
+
+static int clicks = 0, clicks2 = 0, ready = 0;
+static void onReady(lv_event_t*) { ready++; }
 static void onClick(lv_event_t*) { clicks++; }
 static void onClick2(lv_event_t*) { clicks2++; }
 
@@ -161,7 +219,21 @@ static void scenario(lv_display_rotation_t rot, int physW, int physH) {
   lv_obj_set_size(btn2, 50, 30);
   lv_obj_set_pos(btn2, W - 70, H - 50);
   lv_obj_add_event_cb(btn2, onClick2, LV_EVENT_CLICKED, nullptr);
-  run(100);
+  lv_label_set_text(lv_label_create(btn), "Save");
+  lv_label_set_text(lv_label_create(btn2), "Next");
+  lv_obj_t* cb = lv_checkbox_create(scr);
+  lv_checkbox_set_text(cb, "Wi-Fi");
+  lv_obj_set_pos(cb, 20, H / 2 + 30);
+  lv_obj_add_state(cb, LV_STATE_CHECKED);
+  lv_obj_t* ta = lv_textarea_create(scr);
+  lv_textarea_set_one_line(ta, true);
+  lv_obj_set_size(ta, 100, 40);
+  lv_obj_set_pos(ta, W - 110, 20);
+  lv_obj_add_event_cb(ta, onReady, LV_EVENT_READY, nullptr);
+  lv_obj_t* hid = lv_obj_create(scr);
+  lv_obj_add_flag(hid, LV_OBJ_FLAG_HIDDEN);
+  lv_label_set_text(lv_label_create(hid), "Inside hidden");
+  run(600);  // let the checkbox's state animation finish
   take(*io);
 
   int w = 0, h = 0;
@@ -181,6 +253,40 @@ static void scenario(lv_display_rotation_t rot, int physW, int physH) {
   CHECK(tap(*io, W / 2, H / 2));  // empty middle
   run(100);
   CHECK(clicks == 1 && clicks2 == 1);
+
+  // the object list, in logical coordinates
+  bool ok = false;
+  auto objs = objects(*io, &ok);
+  CHECK(ok);
+  CHECK(!objs.empty() && objs[0].kind == "screen" && objs[0].w == W && objs[0].h == H);
+  const Obj* save = findObj(objs, "button", "Save");
+  CHECK(save && save->x == 20 && save->y == 30 && save->w == 60 && save->h == 40 && save->depth == 1);
+  CHECK(save && (save->flags & kUiClickable));
+  const Obj* next = findObj(objs, "button", "Next");
+  CHECK(next && next->x == W - 70 && next->y == H - 50);
+  CHECK(findObj(objs, "label", "Save") && findObj(objs, "label", "Save")->depth == 2);
+  const Obj* wifi = findObj(objs, "checkbox", "Wi-Fi");
+  CHECK(wifi && (wifi->flags & kUiChecked) && wifi->y == H / 2 + 30);
+  CHECK(!findObj(objs, "label", "Inside hidden"));
+  bool sawHidden = false;
+  for (auto& o : objs) sawHidden |= (o.flags & kUiHidden) != 0;
+  CHECK(sawHidden);
+  // tapping where the list says "Next" clicks it
+  if (next) CHECK(tap(*io, next->x + next->w / 2, next->y + next->h / 2));
+  run(100);
+  CHECK(clicks2 == 2);
+
+  // typing: the textarea gets the text once tapped
+  ready = 0;
+  CHECK(tap(*io, W - 60, 40));
+  run(50);
+  CHECK(type(*io, "Wi\xc3\xa9\b-Fi \xe2\x82\xac") == kOk);  // e acute, Backspace, euro sign
+  CHECK(strcmp(lv_textarea_get_text(ta), "Wi-Fi \xe2\x82\xac") == 0);
+  CHECK(type(*io, "\b\b\n") == kOk);  // Backspace twice, Enter
+  CHECK(strcmp(lv_textarea_get_text(ta), "Wi-Fi") == 0 && ready == 1);
+  objs = objects(*io, &ok);
+  const Obj* field = findObj(objs, "textarea", "Wi-Fi");
+  CHECK(field && (field->flags & kUiFocused));
   printf("%d-bit, rotation %d (%dx%d logical): clicks %d and %d\n", LV_COLOR_DEPTH, (int)rot * 90, W, H, clicks, clicks2);
   lv_display_delete(disp);
 }

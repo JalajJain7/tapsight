@@ -41,7 +41,7 @@ def cmd_info(args: argparse.Namespace) -> int:
         print("board:     %s" % (i.board or "-"))
         print("firmware:  %s" % (i.firmware or "-"))
         print("screen:    %d x %d, RGB565" % (i.width, i.height))
-        print("can do:    %s" % (", ".join(n for n, ok in (("screenshot", i.can_shoot), ("touch", i.can_touch), ("buttons", i.buttons > 0)) if ok) or "nothing yet"))
+        print("can do:    %s" % (", ".join(n for n, ok in (("screenshot", i.can_shoot), ("touch", i.can_touch), ("buttons", i.buttons > 0), ("list objects", i.can_list), ("typing", i.can_type)) if ok) or "nothing yet"))
         print("buttons:   %d" % i.buttons)
         if i.fps:
             print("frames:    %.1f per second" % i.fps)
@@ -54,7 +54,7 @@ def cmd_info(args: argparse.Namespace) -> int:
 
 def cmd_shot(args: argparse.Namespace) -> int:
     with _device(args) as d:
-        f = d.screenshot(raw=args.raw)
+        f = d.screenshot(raw=args.raw, region=args.region)
         f.save_png(args.out)
         print(
             "%s: %d x %d, %.0f ms (device %.0f ms), %d bytes over the wire"
@@ -63,9 +63,92 @@ def cmd_shot(args: argparse.Namespace) -> int:
     return 0
 
 
+def _region(text: str):
+    try:
+        parts = [int(v) for v in text.replace(" ", "").split(",")]
+    except ValueError:
+        parts = []
+    if len(parts) != 4:
+        raise argparse.ArgumentTypeError("give the region as x,y,width,height, e.g. 0,0,120,60")
+    return tuple(parts)
+
+
+def cmd_type(args: argparse.Namespace) -> int:
+    with _device(args) as d:
+        if args.text:
+            d.type_text(args.text)
+        for k in args.key or []:
+            d.press_key(k)
+        if args.enter:
+            d.press_key("enter")
+    return 0
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    from .flow import FlowError, FlowResult, flow_files, format_step, load_flow, run_flow
+
+    try:
+        files = flow_files(args.flows)
+    except FlowError as e:
+        print("tapsight: %s" % e, file=sys.stderr)
+        return 2
+    results = []
+    with _device(args) as d:
+        for path in files:
+            name = os.path.splitext(os.path.basename(path))[0]
+            print(path)
+            try:
+                steps = load_flow(path)
+            except (OSError, FlowError) as e:
+                print("  FAIL can't read it: %s" % e)
+                results.append(FlowResult(name, [], str(e)))
+                continue
+            r = run_flow(
+                d, steps, name, args.goldens, args.diffs, args.save_goldens, on_step=lambda s: print(format_step(s), flush=True)
+            )
+            if not r.ok and len(r.steps) < len(steps):
+                print("  stopped: %d later step(s) not run" % (len(steps) - len(r.steps)))
+            results.append(r)
+    passed = sum(1 for r in results if r.ok)
+    print("%d of %d flow(s) passed" % (passed, len(results)))
+    return 0 if passed == len(results) else 1
+
+
 def cmd_tap(args: argparse.Namespace) -> int:
     with _device(args) as d:
         d.tap(args.x, args.y, args.ms)
+    return 0
+
+
+def format_tree(objs) -> List[str]:
+    lines = []
+    for o in objs:
+        marks = [n for n in ("checked", "disabled", "focused", "hidden") if getattr(o, n)]
+        text = (" %r" % o.text) if o.text else ""
+        lines.append(
+            "%s%s%s  at %d,%d size %dx%d%s"
+            % ("  " * o.depth, o.kind, text, o.x, o.y, o.w, o.h, (" [" + ", ".join(marks) + "]") if marks else "")
+        )
+    return lines
+
+
+def cmd_tree(args: argparse.Namespace) -> int:
+    with _device(args) as d:
+        objs = d.objects(visible_only=not args.all)
+    if args.json:
+        import json
+
+        print(json.dumps([o.to_dict() for o in objs], indent=1, ensure_ascii=False))
+    else:
+        for line in format_tree(objs):
+            print(line)
+    return 0
+
+
+def cmd_tap_text(args: argparse.Namespace) -> int:
+    with _device(args) as d:
+        o = d.tap_text(args.text, kind=args.kind, nth=args.nth, duration_ms=args.ms)
+        print("tapped %s %r at %d,%d" % (o.kind, o.text, *o.center))
     return 0
 
 
@@ -172,6 +255,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("shot", parents=[common], help="save a screenshot as PNG")
     s.add_argument("out", help="PNG file to write")
     s.add_argument("--raw", action="store_true", help="ask for uncompressed pixels (for debugging)")
+    s.add_argument("--region", type=_region, metavar="X,Y,W,H", help="only this part of the screen")
     s.set_defaults(fn=cmd_shot)
 
     t = sub.add_parser("tap", parents=[common], help="tap a point")
@@ -179,6 +263,24 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("y", type=int)
     t.add_argument("--ms", type=int, default=0, help="how long the finger stays down (default 80)")
     t.set_defaults(fn=cmd_tap)
+
+    tt = sub.add_parser("tap-text", parents=[common], help="tap the button (or other object) that shows this text")
+    tt.add_argument("text")
+    tt.add_argument("--kind", help="only objects of this kind, e.g. button or checkbox")
+    tt.add_argument("--nth", type=int, default=0, help="which match when several show the text (0 = best)")
+    tt.add_argument("--ms", type=int, default=0, help="how long the finger stays down (default 80)")
+    tt.set_defaults(fn=cmd_tap_text)
+
+    ty = sub.add_parser("type", parents=[common], help="type text into the focused field (tap it first)")
+    ty.add_argument("text", nargs="?", default="")
+    ty.add_argument("--key", action="append", help="then press a key: enter, backspace, tab, left, right, ... (repeatable)")
+    ty.add_argument("--enter", action="store_true", help="press Enter at the end")
+    ty.set_defaults(fn=cmd_type)
+
+    tr = sub.add_parser("tree", parents=[common], help="list the objects on screen with their text and position")
+    tr.add_argument("--json", action="store_true", help="print JSON")
+    tr.add_argument("--all", action="store_true", help="include hidden objects")
+    tr.set_defaults(fn=cmd_tree)
 
     lp = sub.add_parser("long-press", parents=[common], help="press and hold a point")
     lp.add_argument("x", type=int)
@@ -210,6 +312,12 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--seconds", "-s", type=float, default=10.0, help="how long to record (default 10)")
     r.add_argument("--fps", type=float, default=10.0, help="most pictures a second (default 10)")
     r.set_defaults(fn=cmd_record)
+
+    fl = sub.add_parser("run", parents=[common, goldens], help="run UI flows from YAML files (exit 1 if any step fails)")
+    fl.add_argument("flows", nargs="+", help="flow files, folders of them, or globs like 'flows/*.yaml'")
+    fl.add_argument("--diffs", default="tapsight-diffs", help="where diff pictures of failed checks go (default tapsight-diffs)")
+    fl.add_argument("--save-goldens", action="store_true", help="save each 'expect' screen as its reference picture instead of comparing")
+    fl.set_defaults(fn=cmd_run)
 
     g = sub.add_parser("golden", parents=[common, goldens], help="save the screen as a reference picture")
     g.add_argument("name")

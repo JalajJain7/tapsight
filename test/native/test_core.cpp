@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <string>
 #include <vector>
 
 #include "tapsight_core.h"
@@ -440,7 +441,208 @@ static void testPixels() {
   CHECK(!readMonoRow(&none, 0, row, 4));
 }
 
+static int gUiCount = 300;
+static void walkUi(void*, UiSink& sink) {
+  UiObject screen;
+  screen.kind = "screen";
+  screen.w = 240;
+  screen.h = 280;
+  if (!sink.add(screen)) return;
+  for (int i = 0; i < gUiCount; i++) {
+    UiObject b;
+    b.kind = "button";
+    b.text = i == 0 ? "Tap me \xc3\xa9" : "item";
+    b.x = (int16_t)(i - 5);
+    b.y = (int16_t)i;
+    b.w = 60;
+    b.h = 40;
+    b.depth = 1;
+    b.flags = kUiClickable | (i == 1 ? kUiChecked : 0);
+    if (!sink.add(b)) return;
+  }
+}
+
+static void testUi() {
+  Rig r(240, 280);
+  r.send(kUi, {7, 0});
+  auto ps = parse(r.port.bytes);
+  CHECK(ps.size() == 1 && ps[0].type == kAck && ps[0].payload[2] == kUnsupported);
+  r.port.bytes.clear();
+  r.core.setUiWalker(walkUi, nullptr);
+  r.send(kHello, {1});
+  ps = parse(r.port.bytes);
+  CHECK(ps.size() == 1 && (ps[0].payload[6] & kCapUi));
+  r.port.bytes.clear();
+  r.send(kUi, {8, 0});
+  ps = parse(r.port.bytes);
+  CHECK(ps.size() >= 3);  // 301 objects need two packets, then the ACK
+  int objects = 0;
+  bool sawFirst = false;
+  for (size_t i = 0; i + 1 < ps.size(); i++) {
+    CHECK(ps[i].type == kUiItems && g16(ps[i].payload, 0) == 8);
+    const auto& p = ps[i].payload;
+    size_t o = 3;
+    for (int k = 0; k < p[2]; k++) {
+      const uint8_t depth = p[o], flags = p[o + 1];
+      const int16_t x = (int16_t)g16(p, o + 2);
+      const size_t kl = p[o + 10];
+      std::string kind(p.begin() + o + 11, p.begin() + o + 11 + kl);
+      const size_t tl = p[o + 11 + kl];
+      std::string text(p.begin() + o + 12 + kl, p.begin() + o + 12 + kl + tl);
+      if (objects == 0) CHECK(kind == "screen" && depth == 0 && g16(p, o + 6) == 240);
+      if (objects == 1) {
+        sawFirst = true;
+        CHECK(kind == "button" && text == "Tap me \xc3\xa9" && x == -5 && (flags & kUiClickable) && !(flags & kUiChecked));
+      }
+      if (objects == 2) CHECK(flags & kUiChecked);
+      o += 12 + kl + tl;
+      objects++;
+    }
+    CHECK(o == p.size());
+  }
+  CHECK(sawFirst && objects == 301);
+  CHECK(ps.back().type == kAck && g16(ps.back().payload, 0) == 8 && ps.back().payload[2] == kOk);
+  // capped at kUiMaxObjects
+  gUiCount = 5000;
+  r.port.bytes.clear();
+  r.send(kUi, {9, 0});
+  ps = parse(r.port.bytes);
+  int total = 0;
+  for (auto& k : ps)
+    if (k.type == kUiItems) total += k.payload[2];
+  CHECK(total == kUiMaxObjects);
+}
+
+static std::vector<uint8_t> le16s(std::initializer_list<int> v) {
+  std::vector<uint8_t> out;
+  for (int x : v) {
+    out.push_back((uint8_t)x);
+    out.push_back((uint8_t)(x >> 8));
+  }
+  return out;
+}
+
+static void testRegion() {
+  const int W = 100, H = 60;
+  Rig r(W, H);
+  std::vector<uint32_t> hashes(H);
+  r.core.setShadow(r.shadow.data());
+  r.core.setRowHashes(hashes.data());
+  std::vector<uint16_t> screen((size_t)W * H);
+  for (size_t i = 0; i < screen.size(); i++) screen[i] = (uint16_t)(i * 13 + (i / W));
+  r.core.area(0, 0, W - 1, H - 1, screen.data());
+  // a whole picture first, so "changed rows only" is armed
+  r.send(kShot, {1, 0, 0, 0, 0});
+  r.port.bytes.clear();
+  for (uint8_t raw : {0, 1}) {
+    // id 2, flags, base 1, then x 10, y 5, w 30, h 20
+    std::vector<uint8_t> p = {2, 0, (uint8_t)(raw | kShotChanged), 1, 0};
+    auto rect = le16s({10, 5, 30, 20});
+    p.insert(p.end(), rect.begin(), rect.end());
+    r.port.bytes.clear();
+    r.send(kShot, p);
+    auto ps = parse(r.port.bytes);
+    int w = 0, h = 0;
+    uint8_t status = 9;
+    auto img = decodeShot(ps, &w, &h, &status);
+    CHECK(w == 30 && h == 20 && status == kOk);
+    CHECK(ps[0].payload.size() == 12 && g16(ps[0].payload, 8) == 10 && g16(ps[0].payload, 10) == 5);
+    CHECK(ps[0].payload[7] == 0);  // parts always come whole
+    bool same = true;
+    for (int y = 0; y < 20; y++)
+      for (int x = 0; x < 30; x++) same &= img[(size_t)y * 30 + x] == screen[(size_t)(y + 5) * W + x + 10];
+    CHECK(same);
+  }
+  // clipped at the edge
+  {
+    std::vector<uint8_t> p = {3, 0, 0, 0, 0};
+    auto rect = le16s({90, 50, 40, 40});
+    p.insert(p.end(), rect.begin(), rect.end());
+    r.port.bytes.clear();
+    r.send(kShot, p);
+    int w = 0, h = 0;
+    uint8_t status = 9;
+    decodeShot(parse(r.port.bytes), &w, &h, &status);
+    CHECK(w == 10 && h == 10 && status == kOk);
+  }
+  // nothing left after clipping: bad request
+  {
+    std::vector<uint8_t> p = {4, 0, 0, 0, 0};
+    auto rect = le16s({200, 0, 10, 10});
+    p.insert(p.end(), rect.begin(), rect.end());
+    r.port.bytes.clear();
+    r.send(kShot, p);
+    auto ps = parse(r.port.bytes);
+    CHECK(ps.size() == 1 && ps[0].type == kAck && ps[0].payload[2] == kBadRequest);
+  }
+  // the parts left "changed rows only" alone: a whole shot against picture 1 sends nothing
+  r.port.bytes.clear();
+  r.send(kShot, {5, 0, kShotChanged, 1, 0});
+  for (auto& k : parse(r.port.bytes)) {
+    if (k.type == kShotBegin) CHECK(k.payload[7] == 1);
+    if (k.type == kShotEnd) CHECK(g16(k.payload, 11) == 0);
+  }
+}
+
+static void testText() {
+  Rig r(240, 280);
+  auto text = [&](uint16_t id, const std::string& t, uint32_t now = 0) {
+    std::vector<uint8_t> p = {(uint8_t)id, (uint8_t)(id >> 8)};
+    p.insert(p.end(), t.begin(), t.end());
+    r.port.bytes.clear();
+    r.send(kText, p, now);
+  };
+  auto ack = [&](uint16_t id) -> int {
+    for (auto& k : parse(r.port.bytes))
+      if (k.type == kAck && g16(k.payload, 0) == id) return k.payload[2];
+    return -1;
+  };
+  text(1, "hi");
+  CHECK(ack(1) == kUnsupported);
+  r.core.setTextEnabled(true);
+  r.port.bytes.clear();
+  r.send(kHello, {1});
+  CHECK(parse(r.port.bytes)[0].payload[6] & kCapText);
+
+  text(2, "h\xc3\xa9\xe2\x82\xac\n");  // h, e acute, euro sign, Enter
+  CHECK(ack(2) == -1 && r.core.keyPending());
+  text(3, "x");
+  CHECK(ack(3) == kBusy);
+  std::vector<uint32_t> got;
+  uint32_t c;
+  while (r.core.key(&c)) got.push_back(c);
+  CHECK((got == std::vector<uint32_t>{'h', 0xE9, 0x20AC, kKeyEnter}));
+  r.port.bytes.clear();
+  r.core.tick(10);
+  CHECK(ack(2) == kOk && !r.core.keyPending());
+
+  text(4, "\xc3");  // cut UTF-8
+  CHECK(ack(4) == kBadRequest);
+  text(5, "");
+  CHECK(ack(5) == kOk);
+
+  // nobody reads: timeout after 2 s
+  text(6, "ab", 1000);
+  r.core.key(&c);
+  r.core.tick(1500);
+  r.port.bytes.clear();
+  r.core.tick(3000);
+  CHECK(ack(6) == -1);  // one key was read at 1500, so still waiting
+  r.core.tick(3600);
+  CHECK(ack(6) == kTimeout && !r.core.keyPending());
+
+  // the app has nowhere to put it
+  text(7, "ab", 4000);
+  r.port.bytes.clear();
+  r.core.keyFailed();
+  CHECK(ack(7) == kNoTarget);
+  CHECK(!r.core.key(&c));
+}
+
 int main() {
+  testText();
+  testRegion();
+  testUi();
   testPixels();
   testChangedRows();
   testButtonsAndFps();

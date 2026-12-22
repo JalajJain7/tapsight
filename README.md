@@ -81,7 +81,7 @@ void setup() {
   // ... lv_init(), display and input setup ...
   Tapsight.begin(Serial, 240, 280, "my-board", "1.0.0");
   Tapsight.useShadowBuffer();         // a copy of the screen, in PSRAM if present
-  tapsight_lvgl_add_touch(display);   // taps from the laptop
+  tapsight_lvgl_add_touch(display);   // taps from the laptop, and the list of objects
 }
 
 void loop() {
@@ -102,6 +102,8 @@ pip install "tapsight[mcp]"
 tapsight info
 tapsight shot screen.png
 tapsight tap 120 200
+tapsight tap-text "Settings"         # LVGL: tap the button that says Settings
+tapsight type "my-wifi" --enter      # LVGL: type into the field you just tapped
 tapsight swipe 200 140 20 140
 claude mcp add tapsight -- tapsight mcp
 ```
@@ -109,7 +111,9 @@ claude mcp add tapsight -- tapsight mcp
 Or without installing anything first: `claude mcp add tapsight -- uvx --from "tapsight[mcp]" tapsight mcp`.
 
 The MCP server gives the agent `device_info`, `screenshot`, `tap`,
-`long_press`, `swipe`, `press_button`, `wait_until_still`, `save_golden`,
+`screen_objects`, `tap_text` and `type_text` (LVGL apps: what's on screen as
+text, tapping a button by its label, and typing into a field), `run_flow`
+(a whole flow file, see below), `long_press`, `swipe`, `press_button`, `wait_until_still`, `save_golden`,
 `compare` (with a diff picture), `device_log` (the firmware's own log lines,
 crash reports included) and `disconnect`, which frees the port so the
 agent can flash; the next call reconnects. Leave out `--port` and it finds the
@@ -122,6 +126,8 @@ tapsight view                     # the screen in a browser tab: click to tap, d
 tapsight golden home              # save the screen as tests/screens/home.png
 tapsight compare home --diff d.png
 tapsight button 0                 # press a physical button the firmware exposes
+tapsight tree                     # LVGL: every object on screen with its text and position
+tapsight shot part.png --region 0,0,120,60   # just one part of the screen, quicker on big screens
 tapsight record demo.png -s 10    # 10 seconds of the screen as an animated PNG
 tapsight doctor                   # can't connect? this says what to change
 ```
@@ -145,6 +151,24 @@ def test_settings_opens(screen):
 Run `pytest --tapsight-port /dev/cu.usbmodem101`. A missing reference is
 saved from the screen on the first run; `--tapsight-update` saves them all
 again. A mismatch leaves `tests/screens/.diffs/<name>.diff.png`.
+
+## UI flows
+
+For firmware projects that would rather not write Python, a flow file lists
+the steps:
+
+```yaml
+- tap: Settings          # by the text on the button
+- type: my-wifi
+- key: enter
+- see: Connected
+- expect: settings       # compare with tests/screens/settings.png
+```
+
+`tapsight run flows/` runs each file, prints ok or FAIL per step, writes diff
+pictures for failed checks and exits 1 on any failure, so it fits a CI job
+with a board attached. Agents get the same as the MCP tool `run_flow`. Every
+step is in [docs/FLOWS.md](docs/FLOWS.md).
 
 ## How it works
 
@@ -192,8 +216,8 @@ pixels you draw and a serial port. Please open an issue with what you tried.
 
 ## Roadmap
 
-0.3 lets the agent find and tap things by their label, type text and run
-whole UI flows; 0.4 adds more boards; 0.5 adds Wi-Fi. See
+0.3 lets the agent find and tap things by their label, type text, take
+pictures of part of the screen and run whole UI flows (all on main); 0.4 adds more boards; 0.5 adds Wi-Fi. See
 [ROADMAP.md](ROADMAP.md), and pick an issue marked **good first issue** to
 start.
 
