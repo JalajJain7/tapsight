@@ -13,7 +13,8 @@ marked **good first issue** or **help wanted** and say so on the issue.
 - **0.2.0** (Dec 21, 2026): `tapsight record`, `tapsight doctor`, OLEDs and
   24/32-bit screens, ESP-IDF component, `device_log` MCP tool.
 - **0.3.0** (Dec 23, 2026): tap a button by its label (`tapsight tree`,
-  `tap-text`), typing, part-of-screen pictures and `tapsight run` UI flows.
+  `tap-text`), typing, part-of-screen pictures, `tapsight run` UI flows and
+  `tapsight demo` (no board needed).
 
 ## 0.3: the agent knows what's on screen (released as 0.3.0)
 
