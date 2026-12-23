@@ -13,15 +13,21 @@ jobs:
       - run: make -C test/native test sim
 
   lvgl:
-    name: LVGL 9 integration, ${{ matrix.depth }}-bit colour (on Linux)
+    name: LVGL ${{ matrix.lvgl }} integration, ${{ matrix.depth }}-bit colour${{ matrix.swap == 1 && ', swapped' || '' }} (on Linux)
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        depth: [16, 24, 32]
+        include:
+          - { lvgl: v9.2.2, depth: 16, swap: 0 }
+          - { lvgl: v9.2.2, depth: 24, swap: 0 }
+          - { lvgl: v9.2.2, depth: 32, swap: 0 }
+          - { lvgl: v8.3.11, depth: 16, swap: 0 }
+          - { lvgl: v8.3.11, depth: 16, swap: 1 }
+          - { lvgl: v8.3.11, depth: 32, swap: 0 }
     steps:
       - uses: actions/checkout@v4
-      - run: git clone --depth 1 -b v9.2.2 https://github.com/lvgl/lvgl.git test/lvgl/lvgl
-      - run: make -C test/lvgl -j4 DEPTH=${{ matrix.depth }} test
+      - run: git clone --depth 1 -b ${{ matrix.lvgl }} https://github.com/lvgl/lvgl.git test/lvgl/lvgl
+      - run: make -C test/lvgl -j4 DEPTH=${{ matrix.depth }} SWAP=${{ matrix.swap }} test
 
   host:
     name: Host tests (Python ${{ matrix.python }})

@@ -1,12 +1,14 @@
-# Runs tapsight_lvgl.h against a real LVGL 9 on the computer:
+# Runs tapsight_lvgl.h against a real LVGL on the computer:
 #   make LVGL=/path/to/lvgl test
-# (CI clones LVGL v9.2.2 next to it.)
+# (CI clones LVGL v9.2.2 and v8.3.11 next to it; SWAP=1 tests LVGL 8's
+# LV_COLOR_16_SWAP.)
 LVGL ?= lvgl
 CC ?= gcc
 CXX ?= g++
 DEPTH ?= 16
 OUT ?= build/$(DEPTH)
-DEFS = -DARDUINO=10819 -DLV_CONF_SKIP -DLV_COLOR_DEPTH=$(DEPTH) -DLV_USE_LOG=0 -DTAPSIGHT_ENABLE
+SWAP ?= 0
+DEFS = -DARDUINO=10819 -DLV_CONF_SKIP -DLV_COLOR_DEPTH=$(DEPTH) -DLV_COLOR_16_SWAP=$(SWAP) -DLV_MEM_SIZE=262144U -DLV_USE_LOG=0 -DTAPSIGHT_ENABLE
 CFLAGS = -O1 -g $(DEFS) -I$(LVGL)
 CXXFLAGS = -std=c++17 -O1 -g -Wall -Wextra $(DEFS) -I$(LVGL) -Istub -I../../src
 

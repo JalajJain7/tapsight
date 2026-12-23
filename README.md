@@ -110,6 +110,11 @@ void loop() {
 }
 ```
 
+LVGL 8.3 works too, with LVGL 8's types: `tapsight_lvgl_flush(drv, area,
+color_p)` in your `flush_cb` and `tapsight_lvgl_add_touch(disp)` with the
+`lv_disp_t*` from `lv_disp_drv_register()`. Rotate the panel itself
+(`sw_rotate` off).
+
 Not using LVGL? Call `Tapsight.area(x1, y1, x2, y2, pixels)` wherever you push
 pixels to the panel, or give `Tapsight.setRowReader()` a function that reads
 rows from your own frame buffer or sprite (`setSwapBytes(true)` for LovyanGFX
@@ -208,6 +213,7 @@ Screenshots show whatever is on screen, including private data.
 | Waveshare ESP32-S3-Touch-LCD-1.69 | LVGL 9 | copy in PSRAM | **tested on the board**: screenshots, taps, browser view (macOS, Dec 2026) |
 | Waveshare ESP32-S3-Touch-LCD-1.69 | LovyanGFX sprite | rows from the sprite | example builds in CI, hardware test pending |
 | ESP32-2432S028R ("Cheap Yellow Display") | TFT_eSPI | rows read back from the ILI9341 | example builds in CI, hardware test pending |
+| Any board with LVGL 8.3 | LVGL 8.3 | copy of what LVGL flushes | tested against LVGL 8.3 on a computer, at 16-bit (swapped or not) and 32-bit |
 | Any ESP32 | your own buffer | rows from your buffer | builds in CI |
 | SSD1306 / SH1106 OLED (128 x 64) | your own or Adafruit_SSD1306 buffer | 1-bit rows converted on the way | builds in CI, hardware test pending |
 | ESP32, ESP32-S3 with ESP-IDF 5.1 to 5.3 | your own buffer or LVGL 9 | rows from your buffer, or a copy | builds in CI, hardware test pending |
@@ -249,11 +255,11 @@ start.
 | `examples/MonoBuffer/` | Arduino sketch with a 1-bit SSD1306-style OLED buffer |
 | `examples/esp-idf/row_reader/` | The same in a plain ESP-IDF app, over USB Serial/JTAG or a UART |
 | `test/native/` | Device core unit tests and a simulated board, run on the computer |
-| `test/lvgl/` | The LVGL hooks against real LVGL 9, on the computer |
+| `test/lvgl/` | The LVGL hooks against real LVGL 9 and 8.3, on the computer |
 
 Run the tests with `make -C test/native test` and `pytest host/tests`.
 `make -C test/lvgl LVGL=/path/to/lvgl test` checks the LVGL hooks against a
-real LVGL 9 build, including taps on rotated displays.
+real LVGL 9 or 8.3 build, including taps on rotated displays.
 
 ## Licence
 

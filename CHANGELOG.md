@@ -6,6 +6,14 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- LVGL 8.3 support (issue #3): `tapsight_lvgl.h` works with LVGL 8.3 as well
+  as 9, with LVGL 8's flush callback and display types. Screenshots, taps,
+  rotation, the object list, tap by label and typing all work, and
+  `LV_COLOR_16_SWAP` is handled. CI checks it against real LVGL 8.3.11 at
+  16-bit (plain and swapped) and 32-bit colour.
+
 ## [0.3.0] - 2026-12-23
 
 The agent knows what's on screen: it can find a button by its label, type

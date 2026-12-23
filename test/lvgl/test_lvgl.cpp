@@ -1,6 +1,6 @@
-// tapsight_lvgl.h against a real LVGL 9, on the computer: screenshots match
-// what LVGL flushed, and injected taps click buttons, with and without
-// display rotation.
+// tapsight_lvgl.h against a real LVGL 9 or 8.3, on the computer: screenshots
+// match what LVGL flushed, injected taps click buttons, the object list and
+// typing work, with and without display rotation.
 // SPDX-License-Identifier: MIT
 #include <stdio.h>
 #include <string.h>
@@ -15,7 +15,23 @@ using namespace tapsight;
 
 static uint32_t gNow = 0;
 uint32_t test_now_ms() { return gNow; }
+#if LVGL_VERSION_MAJOR >= 9
 static uint32_t tickCb() { return gNow; }
+#endif
+
+#if LVGL_VERSION_MAJOR >= 9
+typedef lv_display_t Disp;
+typedef uint8_t Px;
+#define FLUSH_READY(d) lv_display_flush_ready(d)
+#define BUTTON_CREATE lv_button_create
+#define SCREEN_LOAD lv_screen_load
+#else
+typedef lv_disp_drv_t Disp;
+typedef lv_color_t Px;
+#define FLUSH_READY(d) lv_disp_flush_ready(d)
+#define BUTTON_CREATE lv_btn_create
+#define SCREEN_LOAD lv_scr_load
+#endif
 
 static int failures = 0;
 #define CHECK(c)                                                        \
@@ -30,25 +46,33 @@ static int failures = 0;
 static std::vector<uint16_t> gPanel;
 static int gW = 0;
 
-static void flushCb(lv_display_t* d, const lv_area_t* a, uint8_t* px) {
-  tapsight_lvgl_flush(d, a, px);
+static void flushCb(Disp* d, const lv_area_t* a, Px* pxIn) {
+  tapsight_lvgl_flush(d, a, pxIn);
+  const uint8_t* px = (const uint8_t*)pxIn;
   const int w = a->x2 - a->x1 + 1;
   for (int y = a->y1; y <= a->y2; y++)
     for (int x = a->x1; x <= a->x2; x++) {
       const size_t i = (size_t)(y - a->y1) * w + (x - a->x1);
 #if LV_COLOR_DEPTH == 16
-      gPanel[(size_t)y * gW + x] = ((const uint16_t*)px)[i];
+      uint16_t c = ((const uint16_t*)px)[i];
+#if LVGL_VERSION_MAJOR < 9 && LV_COLOR_16_SWAP
+      c = (uint16_t)((c << 8) | (c >> 8));
+#endif
+      gPanel[(size_t)y * gW + x] = c;
 #else
       const uint8_t* q = px + i * (LV_COLOR_DEPTH / 8);  // blue, green, red
       gPanel[(size_t)y * gW + x] = rgb565(q[2], q[1], q[0]);
 #endif
     }
-  lv_display_flush_ready(d);
+  FLUSH_READY(d);
 }
 
 static void run(uint32_t ms) {
   for (uint32_t t = 0; t < ms; t += 5) {
     gNow += 5;
+#if LVGL_VERSION_MAJOR < 9
+    lv_tick_inc(5);
+#endif
     lv_timer_handler();
     Tapsight.poll();
   }
@@ -185,21 +209,43 @@ static void onReady(lv_event_t*) { ready++; }
 static void onClick(lv_event_t*) { clicks++; }
 static void onClick2(lv_event_t*) { clicks2++; }
 
-static void scenario(lv_display_rotation_t rot, int physW, int physH) {
+static void scenario(int rot, int physW, int physH) {
   static bool lvInit = false;
   if (!lvInit) {
     lv_init();
+#if LVGL_VERSION_MAJOR >= 9
     lv_tick_set_cb(tickCb);
+#endif
     lvInit = true;
   }
-  lv_display_t* disp = lv_display_create(physW, physH);
-  lv_display_set_rotation(disp, rot);
-  const int W = lv_display_get_horizontal_resolution(disp), H = lv_display_get_vertical_resolution(disp);
-  gW = W;
-  gPanel.assign((size_t)W * H, 0);
   static uint32_t buf[320 * 40];  // room for 32-bit colour
+#if LVGL_VERSION_MAJOR >= 9
+  static const lv_display_rotation_t kRot[4] = {LV_DISPLAY_ROTATION_0, LV_DISPLAY_ROTATION_90, LV_DISPLAY_ROTATION_180,
+                                                LV_DISPLAY_ROTATION_270};
+  lv_display_t* disp = lv_display_create(physW, physH);
+  lv_display_set_rotation(disp, kRot[rot]);
+  const int W = lv_display_get_horizontal_resolution(disp), H = lv_display_get_vertical_resolution(disp);
   lv_display_set_buffers(disp, buf, nullptr, sizeof buf, LV_DISPLAY_RENDER_MODE_PARTIAL);
   lv_display_set_flush_cb(disp, flushCb);
+#else
+  // LVGL 8: the panel rotates itself (sw_rotate off), so flushed areas are
+  // in the rotated coordinates, as tapsight_lvgl.h asks.
+  static const lv_disp_rot_t kRot[4] = {LV_DISP_ROT_NONE, LV_DISP_ROT_90, LV_DISP_ROT_180, LV_DISP_ROT_270};
+  static lv_disp_draw_buf_t drawBuf;
+  static lv_disp_drv_t drv;
+  lv_disp_draw_buf_init(&drawBuf, buf, nullptr, (uint32_t)(sizeof(buf) / sizeof(lv_color_t)));
+  lv_disp_drv_init(&drv);
+  drv.hor_res = (lv_coord_t)physW;
+  drv.ver_res = (lv_coord_t)physH;
+  drv.flush_cb = flushCb;
+  drv.draw_buf = &drawBuf;
+  drv.rotated = kRot[rot];
+  drv.sw_rotate = 0;
+  lv_disp_t* disp = lv_disp_drv_register(&drv);
+  const int W = lv_disp_get_hor_res(disp), H = lv_disp_get_ver_res(disp);
+#endif
+  gW = W;
+  gPanel.assign((size_t)W * H, 0);
 
   // tapsight keeps one instance, so restart it for each display.
   static MemStream* io = nullptr;
@@ -210,12 +256,12 @@ static void scenario(lv_display_rotation_t rot, int physW, int physH) {
   tapsight_lvgl_add_touch(disp);
 
   lv_obj_t* scr = lv_obj_create(nullptr);
-  lv_screen_load(scr);
-  lv_obj_t* btn = lv_button_create(scr);
+  SCREEN_LOAD(scr);
+  lv_obj_t* btn = BUTTON_CREATE(scr);
   lv_obj_set_size(btn, 60, 40);
   lv_obj_set_pos(btn, 20, 30);  // top-left corner of the logical screen
   lv_obj_add_event_cb(btn, onClick, LV_EVENT_CLICKED, nullptr);
-  lv_obj_t* btn2 = lv_button_create(scr);  // bottom-right corner
+  lv_obj_t* btn2 = BUTTON_CREATE(scr);  // bottom-right corner
   lv_obj_set_size(btn2, 50, 30);
   lv_obj_set_pos(btn2, W - 70, H - 50);
   lv_obj_add_event_cb(btn2, onClick2, LV_EVENT_CLICKED, nullptr);
@@ -287,15 +333,18 @@ static void scenario(lv_display_rotation_t rot, int physW, int physH) {
   objs = objects(*io, &ok);
   const Obj* field = findObj(objs, "textarea", "Wi-Fi");
   CHECK(field && (field->flags & kUiFocused));
-  printf("%d-bit, rotation %d (%dx%d logical): clicks %d and %d\n", LV_COLOR_DEPTH, (int)rot * 90, W, H, clicks, clicks2);
+  printf("LVGL %d, %d-bit, rotation %d (%dx%d logical): clicks %d and %d\n", LVGL_VERSION_MAJOR, LV_COLOR_DEPTH, rot * 90, W, H,
+         clicks, clicks2);
+#if LVGL_VERSION_MAJOR >= 9
   lv_display_delete(disp);
+#else
+  lv_obj_del(scr);
+  lv_disp_remove(disp);
+#endif
 }
 
 int main() {
-  scenario(LV_DISPLAY_ROTATION_0, 240, 280);
-  scenario(LV_DISPLAY_ROTATION_90, 240, 280);
-  scenario(LV_DISPLAY_ROTATION_180, 240, 280);
-  scenario(LV_DISPLAY_ROTATION_270, 240, 280);
+  for (int rot = 0; rot < 4; rot++) scenario(rot, 240, 280);
   if (failures) {
     fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;
