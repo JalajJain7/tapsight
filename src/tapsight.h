@@ -26,7 +26,7 @@
 #include "tapsight_core.h"
 #include "tapsight_pixels.h"
 
-#define TAPSIGHT_VERSION "0.2.0"
+#define TAPSIGHT_VERSION "0.3.0"
 
 #ifdef TAPSIGHT_ENABLE
 

@@ -2,5 +2,5 @@
 
 from .device import Device, Frame, TapsightError, find_port
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 __all__ = ["Device", "Frame", "TapsightError", "find_port", "__version__"]

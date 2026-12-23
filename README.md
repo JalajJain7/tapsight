@@ -18,9 +18,10 @@ what the screen shows and play back taps, and a program on your laptop
 flash with. Claude Code, Codex or Cursor can then take a screenshot of the
 real device, tap a button, and look again.
 
-> Status: 0.2.0. Screenshots, taps and the browser view work on a real
-> Waveshare ESP32-S3-Touch-LCD-1.69 with LVGL 9. The other examples build in CI
-> and wait for a board report.
+> Status: 0.3.0. Screenshots, taps and the browser view work on a real
+> Waveshare ESP32-S3-Touch-LCD-1.69 with LVGL 9. Tapping by label, typing and
+> flows (new in 0.3) are tested against LVGL 9 on a computer. The other
+> examples build in CI and wait for a board report.
 
 | On the board, untouched | After taps from the laptop |
 |---|---|
@@ -212,7 +213,7 @@ pixels you draw and a serial port. Please open an issue with what you tried.
 ## Roadmap
 
 0.3 lets the agent find and tap things by their label, type text, take
-pictures of part of the screen and run whole UI flows (all on main); 0.4 adds more boards; 0.5 adds Wi-Fi. See
+pictures of part of the screen and run whole UI flows; 0.4 adds more boards; 0.5 adds Wi-Fi. See
 [ROADMAP.md](ROADMAP.md), and pick an issue marked **good first issue** to
 start.
 
