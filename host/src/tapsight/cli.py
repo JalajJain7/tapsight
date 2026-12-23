@@ -17,8 +17,12 @@ def _device(args: argparse.Namespace) -> Device:
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
+    from .demo import is_demo
     from .doctor import diagnose
 
+    if is_demo(args.port or os.environ.get("TAPSIGHT_PORT")):
+        print("ok   the demo board runs inside tapsight: there is no cable or firmware to check")
+        return 0
     return 1 if diagnose(args.port or os.environ.get("TAPSIGHT_PORT"), baud=args.baud) else 0
 
 
@@ -204,6 +208,31 @@ def cmd_compare(args: argparse.Namespace) -> int:
     return 0 if r.match else 1
 
 
+DEMO_HELP = """tapsight demo: a pretend board running inside tapsight, so you can try it without hardware.
+
+Click its screen in the browser tab to tap. Any command works on it with --port demo:
+  tapsight shot screen.png --port demo
+  tapsight tree --port demo
+  tapsight run flows/ --port demo
+Give a coding agent the same board:
+  claude mcp add tapsight-demo -- uvx --from "tapsight[mcp]" tapsight mcp --port demo
+Each command starts its own fresh demo board; the MCP server keeps one for the whole session.
+"""
+
+
+def cmd_demo(args: argparse.Namespace) -> int:
+    from .view import serve
+
+    print(DEMO_HELP)
+    args.port = "demo"
+    d = _device(args)
+    try:
+        serve(d, port=args.http_port, open_browser=not args.no_browser)
+    finally:
+        d.close()
+    return 0
+
+
 def cmd_view(args: argparse.Namespace) -> int:
     from .view import serve
 
@@ -226,7 +255,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="tapsight", description="See and tap a real device screen over USB serial.")
     ap.add_argument("--version", action="version", version="tapsight " + __version__)
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--port", "-p", help="serial port (default: $TAPSIGHT_PORT, or the only ESP32 port found)")
+    common.add_argument("--port", "-p", help="serial port (default: $TAPSIGHT_PORT, or the only ESP32 port found); 'demo' for a pretend board")
     common.add_argument("--baud", type=int, default=115200, help="ignored by native USB ports (default 115200)")
     common.add_argument("--timeout", type=float, default=5.0, help="seconds to wait for an answer")
     common.add_argument("--logs", action="store_true", help="print the firmware's own log lines to stderr")
@@ -318,6 +347,11 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("--http-port", type=int, default=8722)
     v.add_argument("--no-browser", action="store_true")
     v.set_defaults(fn=cmd_view)
+
+    dm = sub.add_parser("demo", parents=[common], help="try tapsight without a board: a pretend board in your browser")
+    dm.add_argument("--http-port", type=int, default=8722)
+    dm.add_argument("--no-browser", action="store_true")
+    dm.set_defaults(fn=cmd_demo)
 
     m = sub.add_parser("mcp", parents=[common, goldens], help="run as an MCP server for coding agents (needs tapsight[mcp])")
     m.set_defaults(fn=cmd_mcp)

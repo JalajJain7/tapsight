@@ -6,6 +6,14 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Try it without a board: `tapsight demo` opens a pretend board in the
+  browser, and every command, the MCP server, flows and the pytest plugin take
+  `--port demo`. The pretend board speaks the real protocol and has a small
+  app (counter, settings screen, text field, switch, a physical button), so
+  tap by label, typing, part-screen pictures and picture tests all work on it.
+
 ## [0.3.0] - 2026-12-23
 
 The agent knows what's on screen: it can find a button by its label, type

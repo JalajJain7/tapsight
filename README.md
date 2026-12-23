@@ -38,6 +38,25 @@ panel, touch chip or memory limits. tapsight closes that loop on the real
 device, and the same pictures become regression tests you can run on the
 desk or in CI.
 
+## Try it without a board
+
+```sh
+pip install "tapsight[mcp]"
+tapsight demo
+```
+
+`tapsight demo` runs a pretend board inside tapsight and shows its screen in
+your browser: click to tap. Every command takes `--port demo` to talk to it,
+and a coding agent can drive it too:
+
+```sh
+claude mcp add tapsight-demo -- uvx --from "tapsight[mcp]" tapsight mcp --port demo
+```
+
+It speaks the same protocol as the firmware, with a tap counter, a settings
+screen, a text field and a switch, so tapping by label, typing, flows and
+picture tests all work on it. It also runs in CI with no hardware.
+
 ## Quick start
 
 **1. Add it to the firmware.** PlatformIO:
