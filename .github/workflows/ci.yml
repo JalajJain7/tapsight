@@ -118,3 +118,38 @@ jobs:
       - run: pip install platformio
       - run: pio ci examples/RowReader/RowReader.ino --lib=. --board=esp32dev --board=esp32-s3-devkitc-1
       - run: pio ci examples/MonoBuffer/MonoBuffer.ino --lib=. --board=esp32dev --board=esp32-c3-devkitm-1
+
+  registries:
+    name: Registry packages (Arduino, PlatformIO, ESP Component Registry)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Arduino Library Manager rules
+        uses: arduino/arduino-lint-action@v2
+        with:
+          library-manager: submit
+          compliance: specification
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install platformio idf-component-manager
+      - name: PlatformIO package
+        run: |
+          mkdir -p dist
+          pio pkg pack -o dist .
+          tar tzf dist/*.tar.gz | sort
+          ! tar tzf dist/*.tar.gz | grep -E '^(host|test|docs)/'
+      - name: ESP Component Registry package
+        run: |
+          compote component pack --name tapsight --dest-dir dist
+          tar tzf dist/tapsight_*[0-9].tgz | sort
+          ! tar tzf dist/tapsight_*[0-9].tgz | grep -E '^\./(host|test|docs)/'
+      - name: versions agree
+        run: |
+          V=$(grep '^version=' library.properties | cut -d= -f2)
+          grep -q "\"version\": \"$V\"" library.json
+          grep -q "^version: \"$V\"" idf_component.yml
+          grep -q "^version = \"$V\"" host/pyproject.toml
+          grep -q "TAPSIGHT_VERSION \"$V\"" src/tapsight.h
+          grep -q "TAPSIGHT_VERSION \"$V\"" src/tapsight_idf.h
+          echo "all files say $V"

@@ -1,0 +1,52 @@
+name: Publish to PlatformIO and the ESP Component Registry
+
+# Runs when a GitHub release is published, or by hand from the Actions tab.
+# Each registry is skipped until its token is saved as a repository secret
+# (Settings > Secrets and variables > Actions); see docs/RELEASING.md.
+#   PLATFORMIO_AUTH_TOKEN      from `pio account token` (PlatformIO account)
+#   IDF_COMPONENT_API_TOKEN    from components.espressif.com > Tokens
+# The Arduino Library Manager needs no workflow: once the library is listed,
+# it picks up each new tag by itself.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+jobs:
+  platformio:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Publish
+        env:
+          PLATFORMIO_AUTH_TOKEN: ${{ secrets.PLATFORMIO_AUTH_TOKEN }}
+        run: |
+          if [ -z "$PLATFORMIO_AUTH_TOKEN" ]; then
+            echo "::notice::PLATFORMIO_AUTH_TOKEN is not set: skipping the PlatformIO registry"
+            exit 0
+          fi
+          pip install platformio
+          pio pkg publish . --type library --no-interactive
+
+  esp-registry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Publish
+        env:
+          IDF_COMPONENT_API_TOKEN: ${{ secrets.IDF_COMPONENT_API_TOKEN }}
+          NAMESPACE: ${{ vars.ESP_REGISTRY_NAMESPACE || 'jalajjain7' }}
+        run: |
+          if [ -z "$IDF_COMPONENT_API_TOKEN" ]; then
+            echo "::notice::IDF_COMPONENT_API_TOKEN is not set: skipping the ESP Component Registry"
+            exit 0
+          fi
+          pip install idf-component-manager
+          compote component upload --namespace "$NAMESPACE" --name tapsight --allow-existing

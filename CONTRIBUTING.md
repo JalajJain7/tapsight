@@ -62,3 +62,5 @@ CI runs all of the above on every push and pull request.
    without hardware.
 2. Say which board you tried it on, or that you didn't.
 3. By contributing you agree that your work is released under the MIT licence.
+
+Maintainers: how a release goes out is in [docs/RELEASING.md](docs/RELEASING.md).

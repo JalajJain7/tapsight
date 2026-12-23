@@ -1,14 +1,15 @@
 {
   "name": "tapsight",
   "version": "0.3.0",
-  "description": "Let a coding agent see and tap a real device screen over USB serial: screenshots, taps and swipes for LVGL, LovyanGFX and TFT_eSPI apps.",
-  "keywords": "screenshot, touch, lvgl, testing, mcp, display",
+  "description": "Let a coding agent see and tap a real device screen over USB serial: screenshots, taps, swipes, typing and tap-by-label for LVGL 8 and 9, LovyanGFX and TFT_eSPI apps.",
+  "keywords": "screenshot, touch, lvgl, testing, mcp, display, ai, agent, ui-testing",
+  "homepage": "https://github.com/JalajJain7/tapsight",
   "repository": { "type": "git", "url": "https://github.com/JalajJain7/tapsight.git" },
   "authors": [{ "name": "Jalaj Jain", "maintainer": true }],
   "license": "MIT",
   "frameworks": "arduino",
   "platforms": "espressif32",
   "headers": ["tapsight.h", "tapsight_lvgl.h", "tapsight_idf.h", "tapsight_pixels.h"],
-  "export": { "exclude": ["host", "test", "docs", ".github", "examples/platformio/*/.pio"] },
+  "export": { "exclude": ["host", "test", "docs", ".github", "examples/platformio/*/.pio", "examples/esp-idf"] },
   "build": { "srcDir": "src" }
 }

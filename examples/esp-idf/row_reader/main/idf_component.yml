@@ -1,3 +1,5 @@
 dependencies:
-  tapsight:
-    path: ../../../..
+  # From the ESP Component Registry; inside this repository the path below wins.
+  jalajjain7/tapsight:
+    version: "*"
+    override_path: "../../../.."

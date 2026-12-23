@@ -1,8 +1,11 @@
 version: "0.3.0"
-description: "Let a coding agent see and tap a real device screen over USB serial: screenshots, taps and swipes for LVGL and other display code."
+description: "Let a coding agent see and tap a real device screen over USB serial: screenshots, taps, swipes, typing and tap-by-label for LVGL and other display code."
 url: "https://github.com/JalajJain7/tapsight"
 repository: "https://github.com/JalajJain7/tapsight.git"
 issues: "https://github.com/JalajJain7/tapsight/issues"
+documentation: "https://github.com/JalajJain7/tapsight#readme"
+maintainers:
+  - "Jalaj Jain"
 license: "MIT"
 tags:
   - screenshot
@@ -12,6 +15,8 @@ tags:
   - mcp
 dependencies:
   idf: ">=5.1"
+examples:
+  - path: examples/esp-idf/row_reader
 files:
   exclude:
     - "host/**/*"
@@ -19,4 +24,7 @@ files:
     - "docs/**/*"
     - "examples/platformio/**/*"
     - "examples/RowReader/**/*"
+    - "examples/MonoBuffer/**/*"
+    - "examples/esp-idf/**/build/**/*"
+    - ".gitignore"
     - ".github/**/*"
