@@ -213,6 +213,7 @@ Screenshots show whatever is on screen, including private data.
 | Waveshare ESP32-S3-Touch-LCD-1.69 | LVGL 9 | copy in PSRAM | **tested on the board**: screenshots, taps, browser view (macOS, Dec 2026) |
 | Waveshare ESP32-S3-Touch-LCD-1.69 | LovyanGFX sprite | rows from the sprite | example builds in CI, hardware test pending |
 | ESP32-2432S028R ("Cheap Yellow Display") | TFT_eSPI | rows read back from the ILI9341 | example builds in CI, hardware test pending |
+| ESP32-2432S028R ("Cheap Yellow Display") | LVGL 8.3 + TFT_eSPI | rows read back from the ILI9341 | example with a Wi-Fi setup screen and a flow builds in CI, hardware test pending |
 | Any board with LVGL 8.3 | LVGL 8.3 | copy of what LVGL flushes | tested against LVGL 8.3 on a computer, at 16-bit (swapped or not) and 32-bit |
 | Any ESP32 | your own buffer | rows from your buffer | builds in CI |
 | SSD1306 / SH1106 OLED (128 x 64) | your own or Adafruit_SSD1306 buffer | 1-bit rows converted on the way | builds in CI, hardware test pending |
@@ -251,6 +252,7 @@ start.
 | `examples/platformio/waveshare_s3_169_lvgl/` | LVGL 9 demo for the Waveshare ESP32-S3-Touch-LCD-1.69 |
 | `examples/platformio/waveshare_s3_169_sprite/` | LovyanGFX sprite drawing app, same board, no LVGL |
 | `examples/platformio/cheap_yellow_display/` | TFT_eSPI on the ESP32-2432S028R: no PSRAM, reads rows back from the panel |
+| `examples/platformio/cheap_yellow_display_lvgl8/` | LVGL 8.3 Wi-Fi setup screen on the same board, with a flow in `flows/` |
 | `examples/RowReader/` | Arduino sketch with your own frame buffer, any ESP32 |
 | `examples/MonoBuffer/` | Arduino sketch with a 1-bit SSD1306-style OLED buffer |
 | `examples/esp-idf/row_reader/` | The same in a plain ESP-IDF app, over USB Serial/JTAG or a UART |

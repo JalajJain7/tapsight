@@ -32,6 +32,9 @@ text, and run whole flows. The two small items left can ship in a 0.3.x.
 
 ## 0.4: more boards and registries (February 2027)
 
+Done on the way to 0.4: LVGL 8.3 support (#3), the registry files and
+workflows (#10), and a Cheap Yellow Display example with LVGL 8.
+
 | Issue | What | Good for a newcomer |
 |---|---|---|
 | [#14](https://github.com/JalajJain7/tapsight/issues/14) | Raspberry Pi Pico (RP2040 / RP2350) | |

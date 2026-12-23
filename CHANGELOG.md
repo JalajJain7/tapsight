@@ -18,6 +18,11 @@ All notable changes to this project are listed here. The format follows
   (`publish-registries.yml`, once their tokens are saved), and the library
   passes the Arduino Library Manager checks. CI checks all three packages and
   that every file states the same version. Steps in docs/RELEASING.md.
+- Cheap Yellow Display with LVGL 8.3: a Wi-Fi setup screen (text fields,
+  on-screen keyboard, switch, button) on the ESP32-2432S028R, with screenshots
+  read back from the panel (no PSRAM needed) and a flow in `flows/`. Builds in
+  CI, plus a release build checked to hold no tapsight; it waits for a report
+  from someone with the board.
 
 ## [0.3.0] - 2026-12-23
 

@@ -62,6 +62,12 @@ jobs:
           - name: Cheap Yellow Display example
             dir: examples/platformio/cheap_yellow_display
             env: cyd
+          - name: Cheap Yellow Display LVGL 8 example
+            dir: examples/platformio/cheap_yellow_display_lvgl8
+            env: cyd_lvgl8
+          - name: Cheap Yellow Display LVGL 8 example, release build
+            dir: examples/platformio/cheap_yellow_display_lvgl8
+            env: release
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
