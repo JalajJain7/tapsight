@@ -6,6 +6,10 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Record GIF and MP4 files with FFmpeg. If it is missing, save an animated PNG instead.
+
 ## [0.3.0] - 2026-12-23
 
 The agent knows what's on screen: it can find a button by its label, type
