@@ -9,6 +9,20 @@ All notable changes to this project are listed here. The format follows
 ### Added
 
 - Record GIF and MP4 files with FFmpeg. If it is missing, save an animated PNG instead.
+
+## [0.3.0] - 2026-12-23
+
+The agent knows what's on screen: it can find a button by its label, type
+text, look at one part of the screen and run whole flows. And you can try it
+without a board.
+
+### Added
+
+- Try it without a board: `tapsight demo` opens a pretend board in the
+  browser, and every command, the MCP server, flows and the pytest plugin take
+  `--port demo`. The pretend board speaks the real protocol and has a small
+  app (counter, settings screen, text field, switch, a physical button), so
+  tap by label, typing, part-screen pictures and picture tests all work on it.
 - Tap by label (issue #13): `tapsight tree` lists the objects on screen with
   their kind, text, position and state (checked, disabled, focused), and
   `tapsight tap-text "Settings"` taps the one that shows that text. The MCP
@@ -111,7 +125,8 @@ reports.
 - Tests: device core unit tests and a simulated board, so the host is tested
   end to end without hardware.
 
-[Unreleased]: https://github.com/JalajJain7/tapsight/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/JalajJain7/tapsight/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/JalajJain7/tapsight/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/JalajJain7/tapsight/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/JalajJain7/tapsight/compare/v0.1.0-alpha.1...v0.1.0
 [0.1.0-alpha.1]: https://github.com/JalajJain7/tapsight/commits/v0.1.0-alpha.1

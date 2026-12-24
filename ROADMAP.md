@@ -12,11 +12,14 @@ marked **good first issue** or **help wanted** and say so on the issue.
   Tested on the Waveshare ESP32-S3-Touch-LCD-1.69.
 - **0.2.0** (Dec 21, 2026): `tapsight record`, `tapsight doctor`, OLEDs and
   24/32-bit screens, ESP-IDF component, `device_log` MCP tool.
+- **0.3.0** (Dec 23, 2026): tap a button by its label (`tapsight tree`,
+  `tap-text`), typing, part-of-screen pictures, `tapsight run` UI flows and
+  `tapsight demo` (no board needed).
 
-## 0.3: the agent knows what's on screen (January 2027)
+## 0.3: the agent knows what's on screen (released as 0.3.0)
 
 The agent stops guessing from pixels: it can find a button by its label, type
-text, and run whole flows.
+text, and run whole flows. The two small items left can ship in a 0.3.x.
 
 | Issue | What | Good for a newcomer |
 |---|---|---|

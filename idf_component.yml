@@ -1,4 +1,4 @@
-version: "0.2.0"
+version: "0.3.0"
 description: "Let a coding agent see and tap a real device screen over USB serial: screenshots, taps and swipes for LVGL and other display code."
 url: "https://github.com/JalajJain7/tapsight"
 repository: "https://github.com/JalajJain7/tapsight.git"

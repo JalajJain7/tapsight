@@ -44,7 +44,7 @@
 #endif
 #endif
 
-#define TAPSIGHT_VERSION "0.2.0"
+#define TAPSIGHT_VERSION "0.3.0"
 
 #if defined(CONFIG_TAPSIGHT_ENABLE) && !defined(TAPSIGHT_ENABLE)
 #define TAPSIGHT_ENABLE

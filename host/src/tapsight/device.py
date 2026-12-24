@@ -155,6 +155,10 @@ class Device:
         self.info: Optional[P.Info] = None
         self._last: Optional[Frame] = None  # last whole picture, for changed-rows-only requests
         self._last_id = 0
+        if _serial is None and (self.port or "").strip().lower() == "demo":
+            from .demo import DemoBoard
+
+            _serial = DemoBoard()  # a pretend board in this process: tapsight demo
         if _serial is not None:
             self._ser = _serial
         else:
