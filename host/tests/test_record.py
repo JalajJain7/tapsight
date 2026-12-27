@@ -1,9 +1,15 @@
 """Animated PNG output and tapsight record."""
 
+import json
+import shutil
 import struct
+import subprocess
 import zlib
+from contextlib import nullcontext
 
-from tapsight import Device
+import pytest
+
+from tapsight import Device, cli
 from tapsight.png import decode_png_rgb, encode_apng
 from tapsight.record import record, record_apng
 
@@ -78,3 +84,61 @@ def test_record_from_the_simulator(sim_port, tmp_path):
     data = out.read_bytes()
     assert size == len(data) and n >= 1
     assert decode_png_rgb(data)[:2] == (240, 280)
+
+
+@pytest.fixture
+def synthetic_recording(monkeypatch):
+    frames = [
+        (solid(3, 3, (255, 0, 0)), 120),
+        (solid(3, 3, (0, 255, 0)), 360),
+        (solid(3, 3, (0, 0, 255)), 220),
+    ]
+    monkeypatch.setattr("tapsight.record.record", lambda *args, **kwargs: (3, 3, frames))
+    monkeypatch.setattr(cli, "_device", lambda args: nullcontext(None))
+
+
+@pytest.mark.parametrize("extension", [".gif", ".mp4"])
+def test_record_cli_exports_with_ffmpeg(extension, synthetic_recording, tmp_path):
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None:
+        pytest.skip("FFmpeg is not installed")
+    if extension == ".mp4":
+        encoders = subprocess.check_output([ffmpeg, "-hide_banner", "-encoders"], text=True)
+        if "libx264 " not in encoders:
+            pytest.skip("FFmpeg lacks the libx264 encoder")
+
+    out = tmp_path / ("recording" + extension)
+    assert cli.main(["record", str(out)]) == 0
+    signature = out.read_bytes()[:8]
+    if extension == ".gif":
+        assert signature[:4] == b"GIF8"
+    else:
+        assert signature[4:] == b"ftyp"
+
+    ffprobe = shutil.which("ffprobe")
+    if ffprobe:
+        info = json.loads(subprocess.check_output(
+            [ffprobe, "-v", "error", "-show_streams", "-show_format", "-of", "json", str(out)],
+            text=True,
+        ))
+        video = info["streams"][0]
+        assert video["codec_name"] == ("gif" if extension == ".gif" else "h264")
+        padded_size = 3 if extension == ".gif" else 4
+        assert (video["width"], video["height"]) == (padded_size, padded_size)
+        assert float(info["format"]["duration"]) == pytest.approx(0.7, abs=0.02)
+
+
+def test_record_cli_falls_back_to_named_png(synthetic_recording, monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(shutil, "which", lambda command: None)
+    out = tmp_path / "recording.mp4"
+    out.write_bytes(b"keep the existing video")
+    fallback = out.with_suffix(".png")
+    assert cli.main(["record", str(out)]) == 0
+    captured = capsys.readouterr()
+    assert "FFmpeg not found" in captured.err
+    assert str(fallback) in captured.err and str(fallback) in captured.out
+    assert out.read_bytes() == b"keep the existing video"
+    assert play(fallback.read_bytes())[:2] == (3, 3)
+
+    assert cli.main(["record", str(out)]) == 2
+    assert "fallback file already exists" in capsys.readouterr().err

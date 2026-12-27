@@ -1,11 +1,14 @@
-"""Records the screen as an animated PNG: tapsight record demo.png"""
+"""Record the screen as APNG, GIF, or MP4."""
 
 from __future__ import annotations
 
+import subprocess
+import tempfile
 import time
+from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
-from .device import Device, Frame
+from .device import Device, Frame, TapsightError
 from .png import encode_apng
 
 
@@ -49,3 +52,43 @@ def record_apng(device: Device, path: str, seconds: float, fps: float = 10.0, **
     with open(path, "wb") as fh:
         fh.write(data)
     return len(frames), len(data)
+
+
+def record_ffmpeg(
+    device: Device, path: Path, seconds: float, fps: float, ffmpeg: str
+) -> Tuple[int, int]:
+    """Record a GIF or MP4 with an installed FFmpeg; return frame and byte counts."""
+    extension = path.suffix.lower()
+    if extension == ".gif":
+        # GIF stores delays in centiseconds. Use 20 ms ticks that browsers play.
+        options = ["-vf", "fps=50"]
+    elif extension == ".mp4":
+        # Pad odd screen sizes for 4:2:0, which is widely supported by players.
+        options = [
+            "-vf", "fps=100,pad=ceil(iw/2)*2:ceil(ih/2)*2",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+        ]
+    else:
+        raise ValueError("expected a .gif or .mp4 output")
+
+    w, h, frames = record(device, seconds, fps)
+    path = path.absolute()
+    # APNG retains the real delays. FFmpeg samples those timestamps, rather
+    # than treating each screen capture as if it took exactly 1/fps seconds.
+    with tempfile.TemporaryDirectory(dir=path.parent) as directory:
+        source = Path(directory) / "screen.png"
+        source.write_bytes(encode_apng(w, h, frames, loops=1))
+        video = Path(directory) / ("screen" + extension)
+        try:
+            subprocess.run(
+                [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
+                 "-f", "apng", "-i", str(source), "-an", *options, str(video)],
+                check=True, capture_output=True, text=True, errors="replace",
+            )
+        except subprocess.CalledProcessError as exc:
+            raise TapsightError("FFmpeg could not write %s: %s" % (
+                path.name, exc.stderr.strip() or "exit code %d" % exc.returncode,
+            )) from exc
+        size = video.stat().st_size
+        video.replace(path)
+    return len(frames), size

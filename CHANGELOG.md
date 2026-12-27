@@ -23,6 +23,7 @@ All notable changes to this project are listed here. The format follows
   read back from the panel (no PSRAM needed) and a flow in `flows/`. Builds in
   CI, plus a release build checked to hold no tapsight; it waits for a report
   from someone with the board.
+- Record GIF and MP4 files with FFmpeg. If it is missing, save an animated PNG instead.
 
 ## [0.3.0] - 2026-12-23
 

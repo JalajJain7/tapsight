@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import sys
+from pathlib import Path
 from typing import List, Optional
 
 from . import __version__
@@ -182,12 +184,26 @@ def cmd_wait(args: argparse.Namespace) -> int:
 
 
 def cmd_record(args: argparse.Namespace) -> int:
-    from .record import record_apng
+    from .record import record_apng, record_ffmpeg
+
+    out = Path(args.out)
+    ffmpeg = None
+    if out.suffix.lower() in (".gif", ".mp4"):
+        ffmpeg = shutil.which("ffmpeg")
+        if ffmpeg is None:
+            out = out.with_suffix(".png")
+            if out.exists():
+                raise TapsightError("FFmpeg not found; fallback file already exists: %s" % out)
+            print("FFmpeg not found; saving animated PNG as %s instead" % out, file=sys.stderr)
 
     with _device(args) as d:
-        print("recording %s for %.0f s; use the board as usual" % (args.out, args.seconds), file=sys.stderr)
-        n, size = record_apng(d, args.out, args.seconds, args.fps)
-    print("%s: %d pictures, %d KB (an animated PNG: browsers and GitHub play it)" % (args.out, n, (size + 1023) // 1024))
+        print("recording %s for %.0f s; use the board as usual" % (out, args.seconds), file=sys.stderr)
+        if ffmpeg is not None:
+            n, size = record_ffmpeg(d, out, args.seconds, args.fps, ffmpeg)
+        else:
+            n, size = record_apng(d, str(out), args.seconds, args.fps)
+    hint = "" if ffmpeg is not None else " (an animated PNG: browsers and GitHub play it)"
+    print("%s: %d pictures, %d KB%s" % (out, n, (size + 1023) // 1024, hint))
     return 0
 
 
@@ -320,8 +336,8 @@ def build_parser() -> argparse.ArgumentParser:
     goldens = argparse.ArgumentParser(add_help=False)
     goldens.add_argument("--goldens", help="folder of reference pictures (default: $TAPSIGHT_GOLDENS or tests/screens)")
 
-    r = sub.add_parser("record", parents=[common], help="record the screen as an animated PNG")
-    r.add_argument("out", help="file to write, e.g. demo.png")
+    r = sub.add_parser("record", parents=[common], help="record the screen as an animated PNG, GIF, or MP4")
+    r.add_argument("out", help="file to write (.png, .gif, or .mp4)")
     r.add_argument("--seconds", "-s", type=float, default=10.0, help="how long to record (default 10)")
     r.add_argument("--fps", type=float, default=10.0, help="most pictures a second (default 10)")
     r.set_defaults(fn=cmd_record)
