@@ -36,6 +36,15 @@ python -m venv .venv && .venv/bin/pip install -e ".[test,mcp]"
 The host tests build `test/native/build/tapsight-sim`, a pretend board that
 runs the real device core on a pseudo-terminal (Linux and macOS).
 
+The browser mirror has optional Chromium tests. These run the built-in demo
+board, so no hardware is needed. From `host/` with the test environment active:
+
+```sh
+python -m pip install playwright
+python -m playwright install chromium
+pytest browser_tests
+```
+
 Firmware examples build with PlatformIO:
 
 ```sh

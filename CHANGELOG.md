@@ -8,6 +8,7 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
+- The browser mirror briefly marks successful taps and swipes. Focus the picture to swipe with the arrow keys.
 - Record GIF and MP4 files with FFmpeg. If it is missing, save an animated PNG instead.
 
 ## [0.3.0] - 2026-12-23

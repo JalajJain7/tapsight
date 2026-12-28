@@ -16,17 +16,28 @@ PAGE = """<!doctype html>
 <html><head><meta charset="utf-8"><title>tapsight view</title>
 <style>
 body{margin:0;background:#15171c;color:#c9ced8;font:14px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;gap:12px;padding:24px}
-#screen{image-rendering:pixelated;border-radius:10px;box-shadow:0 0 0 1px #2b2f38,0 12px 40px #0008;cursor:crosshair;touch-action:none;user-select:none}
+#frame{position:relative}
+#screen{display:block;image-rendering:pixelated;border-radius:10px;box-shadow:0 0 0 1px #2b2f38,0 12px 40px #0008;cursor:crosshair;touch-action:none;user-select:none}
+#feedback{position:absolute;inset:0;width:100%;height:100%;overflow:hidden;pointer-events:none}
+#feedback>*{fill:none;stroke:#fff;stroke-width:3;stroke-linecap:round;vector-effect:non-scaling-stroke;filter:drop-shadow(0 0 1px #101010);animation:fade .5s ease-out both}
+#feedback circle{transform-box:fill-box;transform-origin:center;animation:fade .5s ease-out both,ripple .5s ease-out both}
+@keyframes fade{75%{opacity:1}to{opacity:0}}
+@keyframes ripple{from{transform:scale(.4)}to{transform:scale(1.5)}}
+@media(prefers-reduced-motion:reduce){#feedback>*,#feedback circle{animation:none}}
 #bar{display:flex;gap:16px;align-items:center}
 button{background:#262a33;color:#e6e9ef;border:1px solid #3a3f4b;border-radius:6px;padding:6px 12px;cursor:pointer}
 #status{min-width:22em;text-align:center;opacity:.8}
 </style></head><body>
-<img id="screen" draggable="false" alt="device screen">
+<div id="frame"><img id="screen" draggable="false" alt="device screen" tabindex="0"
+  aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown" aria-describedby="gestures">
+<svg id="feedback" aria-hidden="true" focusable="false" preserveAspectRatio="none"></svg></div>
+<div id="gestures">Click to tap, hold to long-press or drag to swipe. Focus the picture to swipe with the arrow keys.</div>
 <div id="bar"><span>zoom</span><button data-z="1">1x</button><button data-z="2">2x</button><button data-z="3">3x</button>
 <button id="pause">pause</button><button id="save">save PNG</button></div>
 <div id="status">connecting...</div>
 <script>
 const img=document.getElementById('screen'),st=document.getElementById('status');
+const feedback=document.getElementById('feedback');
 let zoom=2,paused=false,busy=false,info=null;
 function setZoom(z){zoom=z;if(info){img.style.width=info.width*z+'px';img.style.height=info.height*z+'px';}}
 document.querySelectorAll('[data-z]').forEach(b=>b.onclick=()=>setZoom(+b.dataset.z));
@@ -41,16 +52,49 @@ async function loop(){
   }
   setTimeout(loop,150);
 }
-function pt(e){const r=img.getBoundingClientRect();return[Math.round((e.clientX-r.left)/zoom),Math.round((e.clientY-r.top)/zoom)];}
+function bounded(n,size){return Math.max(0,Math.min(size-1,Math.round(n)));}
+function pt(e){
+  const r=img.getBoundingClientRect();
+  return [bounded((e.clientX-r.left)*info.width/r.width,info.width),
+          bounded((e.clientY-r.top)*info.height/r.height,info.height)];
+}
+function mark(kind,points){
+  const el=document.createElementNS('http://www.w3.org/2000/svg',kind);
+  for(const [key,value] of Object.entries(points))el.setAttribute(key,value);
+  feedback.appendChild(el);setTimeout(()=>el.remove(),500);
+}
+async function gesture(action,params){
+  busy=true;st.textContent=action+'...';
+  try{
+    const r=await fetch('/'+action+'?'+new URLSearchParams(params),{method:'POST'});
+    if(r.ok){
+      if(action==='swipe')mark('line',{x1:params.x1,y1:params.y1,x2:params.x2,y2:params.y2});
+      else mark('circle',{cx:params.x,cy:params.y,r:7});
+    }
+    st.textContent=await r.text();
+  }catch(e){st.textContent='no connection to tapsight';}finally{busy=false;}
+}
 let down=null;
-img.onpointerdown=e=>{down={p:pt(e),t:Date.now()};img.setPointerCapture(e.pointerId);};
-img.onpointerup=async e=>{if(!down)return;const p=pt(e),ms=Date.now()-down.t,[x,y]=down.p;down=null;
-  const far=Math.hypot(p[0]-x,p[1]-y)>8;let q;
-  if(far)q=`swipe?x1=${x}&y1=${y}&x2=${p[0]}&y2=${p[1]}&ms=${Math.max(120,Math.min(ms,2000))}`;
-  else if(ms>=500)q=`long_press?x=${x}&y=${y}&ms=${ms}`;else q=`tap?x=${x}&y=${y}`;
-  busy=true;st.textContent=q.split('?')[0]+'...';
-  try{const r=await fetch('/'+q,{method:'POST'});st.textContent=await r.text();}finally{busy=false;}};
-fetch('/info').then(r=>r.json()).then(i=>{info=i;document.title='tapsight view: '+(i.board||'device');setZoom(zoom);loop();})
+img.onpointerdown=e=>{
+  if(!info||down||e.button!==0)return;
+  down={id:e.pointerId,p:pt(e),t:Date.now()};img.setPointerCapture(e.pointerId);
+};
+img.onpointercancel=e=>{if(down&&down.id===e.pointerId)down=null;};
+img.onpointerup=e=>{
+  if(!down||down.id!==e.pointerId)return;
+  const [x2,y2]=pt(e),ms=Date.now()-down.t,[x,y]=down.p;down=null;
+  if(Math.hypot(x2-x,y2-y)>8)gesture('swipe',{x1:x,y1:y,x2,y2,ms:Math.max(120,Math.min(ms,2000))});
+  else if(ms>=500)gesture('long_press',{x,y,ms});else gesture('tap',{x,y});
+};
+const arrows={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
+img.onkeydown=e=>{
+  const dir=arrows[e.key];if(!dir||!info||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+  e.preventDefault();if(e.repeat)return;
+  const x=Math.floor(info.width/2),y=Math.floor(info.height/2);
+  gesture('swipe',{x1:x,y1:y,x2:bounded(x+dir[0]*info.width/4,info.width),
+                   y2:bounded(y+dir[1]*info.height/4,info.height),ms:200});
+};
+fetch('/info').then(r=>r.json()).then(i=>{info=i;feedback.setAttribute('viewBox','0 0 '+i.width+' '+i.height);document.title='tapsight view: '+(i.board||'device');setZoom(zoom);loop();})
   .catch(()=>st.textContent='no device');
 </script></body></html>
 """
