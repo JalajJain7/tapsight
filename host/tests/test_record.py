@@ -6,12 +6,13 @@ import struct
 import subprocess
 import zlib
 from contextlib import nullcontext
+from fractions import Fraction
 
 import pytest
 
 from tapsight import Device, cli
 from tapsight.png import decode_png_rgb, encode_apng
-from tapsight.record import record, record_apng
+from tapsight.record import record, record_apng, record_ffmpeg
 
 
 def chunks(data):
@@ -125,7 +126,35 @@ def test_record_cli_exports_with_ffmpeg(extension, synthetic_recording, tmp_path
         assert video["codec_name"] == ("gif" if extension == ".gif" else "h264")
         padded_size = 3 if extension == ".gif" else 4
         assert (video["width"], video["height"]) == (padded_size, padded_size)
-        assert float(info["format"]["duration"]) == pytest.approx(0.7, abs=0.02)
+        tolerance = 0.04 if extension == ".gif" else 0.02
+        assert float(info["format"]["duration"]) == pytest.approx(0.7, abs=tolerance)
+        if extension == ".mp4":
+            assert 0 < Fraction(video["avg_frame_rate"]) <= 60
+
+
+def test_still_gif_stays_small_for_ten_seconds(monkeypatch, tmp_path):
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None:
+        pytest.skip("FFmpeg is not installed")
+
+    with Device("demo") as device:
+        frame = device.screenshot()
+        # Use the demo screen's real colours without waiting ten seconds.
+        monkeypatch.setattr(
+            "tapsight.record.record",
+            lambda *args, **kwargs: (frame.width, frame.height, [(frame.rgb(), 10_000)]),
+        )
+        out = tmp_path / "still.gif"
+        _, size = record_ffmpeg(device, out, 10, 10, ffmpeg)
+
+    assert 0 < size == out.stat().st_size < 100_000
+    ffprobe = shutil.which("ffprobe")
+    if ffprobe:
+        duration = subprocess.check_output(
+            [ffprobe, "-v", "error", "-show_entries", "format=duration", "-of",
+             "default=noprint_wrappers=1:nokey=1", str(out)], text=True,
+        )
+        assert float(duration) == pytest.approx(10, abs=0.04)
 
 
 def test_record_cli_falls_back_to_named_png(synthetic_recording, monkeypatch, tmp_path, capsys):

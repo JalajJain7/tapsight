@@ -60,12 +60,16 @@ def record_ffmpeg(
     """Record a GIF or MP4 with an installed FFmpeg; return frame and byte counts."""
     extension = path.suffix.lower()
     if extension == ".gif":
-        # GIF stores delays in centiseconds. Use 20 ms ticks that browsers play.
-        options = ["-vf", "fps=50"]
+        # Use the recording's colours so a still screen stays still across GIF frames.
+        options = [
+            "-filter_complex",
+            "fps=25,split[frames][sample];[sample]palettegen[palette];"
+            "[frames][palette]paletteuse=dither=none",
+        ]
     elif extension == ".mp4":
         # Pad odd screen sizes for 4:2:0, which is widely supported by players.
         options = [
-            "-vf", "fps=100,pad=ceil(iw/2)*2:ceil(ih/2)*2",
+            "-vf", "fps=50,pad=ceil(iw/2)*2:ceil(ih/2)*2",
             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
         ]
     else:
